@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import { Activity, AlertTriangle, CheckCircle2, MapPin } from 'lucide-react';
 import { useFlood } from '../context/FloodContext';
+import { useTheme } from '../context/ThemeContext';
 import type { IncidentCluster, UrgencyLevel } from '../types/flood';
 import { buildDispatchRecommendations } from '../utils/triageLogic';
 import { ReliabilityGauge } from './ReliabilityGauge';
@@ -47,16 +48,46 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
     units,
     rejectedRecommendationClusterIds,
   } = useFlood();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
 
   const [reliabilityMode, setReliabilityMode] = useState<'selected' | 'fleet'>('selected');
+
+  const chartPalette = useMemo(
+    () => ({
+      grid: isDark ? '#343D37' : '#E6E2DA',
+      axisLine: isDark ? '#343D37' : '#E6E2DA',
+      tickText: isDark ? '#A6B0A9' : '#5C6460',
+      labelText: isDark ? '#F0F1EC' : '#1E2321',
+      tooltipBg: isDark ? '#222925' : '#FFFFFF',
+      tooltipBorder: isDark ? '#343D37' : '#E6E2DA',
+      tooltipText: isDark ? '#F0F1EC' : '#1E2321',
+      primary: isDark ? '#88A995' : '#4A6B5D',
+      primaryFill: isDark ? '#24352B' : '#E8F1EC',
+      secondary: isDark ? '#91AFC0' : '#5B7A8C',
+      secondaryFill: isDark ? '#223139' : '#EBF0F4',
+      critical: isDark ? '#D17B62' : '#B85D43',
+      warning: isDark ? '#D6A146' : '#C18A32',
+      selectedBar: isDark ? '#F0F1EC' : '#1E2321',
+    }),
+    [isDark]
+  );
+
+  const tooltipStyle: React.CSSProperties = {
+    backgroundColor: chartPalette.tooltipBg,
+    border: `1px solid ${chartPalette.tooltipBorder}`,
+    borderRadius: '6px',
+    fontSize: '11px',
+    color: chartPalette.tooltipText,
+  };
 
   // 1. Severity Distribution
   const severityData = useMemo(() => {
     const levels: Array<{ level: UrgencyLevel; color: string }> = [
-      { level: 'Critical', color: '#B85D43' },
-      { level: 'High', color: '#C18A32' },
-      { level: 'Moderate', color: '#5B7A8C' },
-      { level: 'Low', color: '#4A6B5D' },
+      { level: 'Critical', color: chartPalette.critical },
+      { level: 'High', color: chartPalette.warning },
+      { level: 'Moderate', color: chartPalette.secondary },
+      { level: 'Low', color: chartPalette.primary },
     ];
     return levels.map((item) => {
       const matching = clusters.filter((c) => c.urgency === item.level);
@@ -67,7 +98,7 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
         color: item.color,
       };
     });
-  }, [clusters]);
+  }, [clusters, chartPalette]);
 
   // 2. Incoming Report Activity Timeline (15-min buckets)
   const activitySeries = useMemo(() => {
@@ -173,17 +204,17 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
           priority: c.priorityScore,
           fill:
             c.id === selectedCluster?.id
-              ? '#1E2321'
+              ? chartPalette.selectedBar
               : c.urgency === 'Critical'
-                ? '#B85D43'
+                ? chartPalette.critical
                 : c.urgency === 'High'
-                  ? '#C18A32'
+                  ? chartPalette.warning
                   : c.urgency === 'Moderate'
-                    ? '#5B7A8C'
-                    : '#4A6B5D',
+                    ? chartPalette.secondary
+                    : chartPalette.primary,
         };
       });
-  }, [clusters, selectedCluster]);
+  }, [clusters, selectedCluster, chartPalette]);
 
   // 6. Contradiction Comparison & Consistency Matrix
   const consistencyData = useMemo(() => {
@@ -208,34 +239,37 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
   return (
     <section
       aria-label="Operational Telemetry & Intelligence Visualizations"
-      className="mt-4 bg-[#FFFFFF] border border-[#E6E2DA] rounded-md overflow-hidden"
+      className="mt-4 bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md overflow-hidden"
     >
-      <div className="px-4 py-2.5 border-b border-[#E6E2DA] bg-[#FAF8F4]/70 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 py-2.5 border-b border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4]/70 dark:bg-[#1B211E] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Activity className="w-3.5 h-3.5 text-[#4A6B5D]" strokeWidth={1.75} />
-          <h2 className="font-display text-xs font-semibold text-[#1E2321] tracking-tight">
+          <Activity
+            className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995]"
+            strokeWidth={1.75}
+          />
+          <h2 className="font-display text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC] tracking-tight">
             Operational Intelligence Telemetry
           </h2>
-          <span className="text-[11px] text-[#5C6460]">
+          <span className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
             Computed from live clusters, incoming timestamps &amp; fleet assignments
           </span>
         </div>
         {selectedCluster && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-mono-tech text-[#2F5A45] bg-[#E8F1EC] border border-[#4A6B5D]/25 px-2 py-0.5 rounded">
+          <span className="inline-flex items-center gap-1 text-[11px] font-mono-tech text-[#2F5A45] dark:text-[#9CC0AA] bg-[#E8F1EC] dark:bg-[#1F2D26] border border-[#4A6B5D]/25 dark:border-[#88A995]/35 px-2 py-0.5 rounded">
             <MapPin className="w-3 h-3" strokeWidth={1.75} />
             Synced: {selectedCluster.id} ({selectedCluster.neighborhood})
           </span>
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E6E2DA]">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E6E2DA] dark:divide-[#343D37]">
         {/* 1. Incident Severity Distribution */}
-        <div className="p-4 border-b border-[#E6E2DA]">
+        <div className="p-4 border-b border-[#E6E2DA] dark:border-[#343D37]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460]">
+            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
               1. Severity Distribution
             </span>
-            <span className="font-mono-tech text-[11px] text-[#5C6460]">
+            <span className="font-mono-tech text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
               {clusters.length} clusters
             </span>
           </div>
@@ -245,16 +279,16 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
                 data={severityData}
                 margin={{ top: 6, right: 8, left: -24, bottom: 0 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E6E2DA" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={chartPalette.grid} vertical={false} />
                 <XAxis
                   dataKey="level"
-                  tick={{ fontSize: 10.5, fill: '#5C6460' }}
-                  axisLine={{ stroke: '#E6E2DA' }}
+                  tick={{ fontSize: 10.5, fill: chartPalette.tickText }}
+                  axisLine={{ stroke: chartPalette.axisLine }}
                   tickLine={false}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fontSize: 10, fill: '#5C6460', fontFamily: 'JetBrains Mono' }}
+                  tick={{ fontSize: 10, fill: chartPalette.tickText, fontFamily: 'JetBrains Mono' }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -263,12 +297,8 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
                     `${value} clusters (${entry?.payload?.people ?? 0} people at risk)`,
                     'Count',
                   ]}
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #E6E2DA',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                  }}
+                  contentStyle={tooltipStyle}
+                  itemStyle={{ color: chartPalette.tooltipText }}
                 />
                 <Bar dataKey="count" radius={[3, 3, 0, 0]} maxBarSize={36}>
                   {severityData.map((item) => (
@@ -281,12 +311,12 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
         </div>
 
         {/* 2. Incoming Report Activity Timeline */}
-        <div className="p-4 border-b border-[#E6E2DA]">
+        <div className="p-4 border-b border-[#E6E2DA] dark:border-[#343D37]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460]">
+            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
               2. Report Activity Timeline (15m)
             </span>
-            <span className="font-mono-tech text-[11px] text-[#4A6B5D]">
+            <span className="font-mono-tech text-[11px] text-[#4A6B5D] dark:text-[#88A995]">
               {clusters.reduce((s, c) => s + c.reports.length, 0) + unverifiedReports.length} reports
             </span>
           </div>
@@ -296,42 +326,35 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
                 data={activitySeries}
                 margin={{ top: 6, right: 16, left: -24, bottom: 0 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E6E2DA" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={chartPalette.grid} vertical={false} />
                 <XAxis
                   dataKey="slot"
-                  tick={{ fontSize: 10, fill: '#5C6460', fontFamily: 'JetBrains Mono' }}
-                  axisLine={{ stroke: '#E6E2DA' }}
+                  tick={{ fontSize: 10, fill: chartPalette.tickText, fontFamily: 'JetBrains Mono' }}
+                  axisLine={{ stroke: chartPalette.axisLine }}
                   tickLine={false}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fontSize: 10, fill: '#5C6460', fontFamily: 'JetBrains Mono' }}
+                  tick={{ fontSize: 10, fill: chartPalette.tickText, fontFamily: 'JetBrains Mono' }}
                   axisLine={false}
                   tickLine={false}
                 />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #E6E2DA',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                  }}
-                />
+                <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: chartPalette.tooltipText }} />
                 <Area
                   type="monotone"
                   dataKey="total"
                   name="Total Reports"
-                  stroke="#4A6B5D"
+                  stroke={chartPalette.primary}
                   strokeWidth={2}
-                  fill="#E8F1EC"
+                  fill={chartPalette.primaryFill}
                 />
                 <Area
                   type="monotone"
                   dataKey="live"
                   name="Live Intake"
-                  stroke="#5B7A8C"
+                  stroke={chartPalette.secondary}
                   strokeWidth={1.75}
-                  fill="#EBF0F4"
+                  fill={chartPalette.secondaryFill}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -339,19 +362,19 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
         </div>
 
         {/* 3. Reliability Score Breakdown */}
-        <div className="p-4 border-b border-[#E6E2DA]">
+        <div className="p-4 border-b border-[#E6E2DA] dark:border-[#343D37]">
           <div className="flex items-center justify-between gap-2 mb-2.5">
-            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460]">
+            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
               3. Reliability Breakdown
             </span>
-            <div className="inline-flex rounded border border-[#E6E2DA] bg-[#FAF8F4] p-0.5 text-[10px]">
+            <div className="inline-flex rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] p-0.5 text-[10px]">
               <button
                 type="button"
                 onClick={() => setReliabilityMode('selected')}
                 className={`px-1.5 py-0.5 rounded cursor-pointer ${
                   reliabilityMode === 'selected'
-                    ? 'bg-[#FFFFFF] text-[#1E2321] font-semibold'
-                    : 'text-[#5C6460]'
+                    ? 'bg-[#FFFFFF] dark:bg-[#222925] text-[#1E2321] dark:text-[#F0F1EC] font-semibold'
+                    : 'text-[#5C6460] dark:text-[#A6B0A9]'
                 }`}
               >
                 Selected
@@ -361,15 +384,15 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
                 onClick={() => setReliabilityMode('fleet')}
                 className={`px-1.5 py-0.5 rounded cursor-pointer ${
                   reliabilityMode === 'fleet'
-                    ? 'bg-[#FFFFFF] text-[#1E2321] font-semibold'
-                    : 'text-[#5C6460]'
+                    ? 'bg-[#FFFFFF] dark:bg-[#222925] text-[#1E2321] dark:text-[#F0F1EC] font-semibold'
+                    : 'text-[#5C6460] dark:text-[#A6B0A9]'
                 }`}
               >
                 Fleet Avg
               </button>
             </div>
           </div>
-          <p className="font-mono-tech text-[11px] text-[#2F5A45] mb-2 truncate">
+          <p className="font-mono-tech text-[11px] text-[#2F5A45] dark:text-[#88A995] mb-2 truncate">
             {reliabilityStats.label}
           </p>
           <ReliabilityGauge
@@ -382,10 +405,10 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
         {/* 4. Resource Utilization */}
         <div className="p-4">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460]">
+            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
               4. Resource Utilization
             </span>
-            <span className="font-mono-tech text-[11px] text-[#3B5A6E]">
+            <span className="font-mono-tech text-[11px] text-[#3B5A6E] dark:text-[#91AFC0]">
               {units.filter((u) => u.status === 'Dispatched').length}/{units.length} active
             </span>
           </div>
@@ -396,45 +419,50 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
                 layout="vertical"
                 margin={{ top: 6, right: 12, left: 2, bottom: 0 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E6E2DA" horizontal={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={chartPalette.grid} horizontal={false} />
                 <XAxis
                   type="number"
                   allowDecimals={false}
-                  tick={{ fontSize: 10, fill: '#5C6460', fontFamily: 'JetBrains Mono' }}
-                  axisLine={{ stroke: '#E6E2DA' }}
+                  tick={{ fontSize: 10, fill: chartPalette.tickText, fontFamily: 'JetBrains Mono' }}
+                  axisLine={{ stroke: chartPalette.axisLine }}
                   tickLine={false}
                 />
                 <YAxis
                   type="category"
                   dataKey="group"
                   width={62}
-                  tick={{ fontSize: 11, fill: '#1E2321' }}
+                  tick={{ fontSize: 11, fill: chartPalette.labelText }}
                   axisLine={false}
                   tickLine={false}
                 />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #E6E2DA',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                  }}
-                />
-                <Bar dataKey="Approved" stackId="a" fill="#5B7A8C" />
-                <Bar dataKey="Recommended" stackId="a" fill="#C18A32" />
-                <Bar dataKey="Standby" stackId="a" fill="#4A6B5D" radius={[0, 3, 3, 0]} />
+                <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: chartPalette.tooltipText }} />
+                <Bar dataKey="Approved" stackId="a" fill={chartPalette.secondary} />
+                <Bar dataKey="Recommended" stackId="a" fill={chartPalette.warning} />
+                <Bar dataKey="Standby" stackId="a" fill={chartPalette.primary} radius={[0, 3, 3, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <div className="mt-1 flex items-center gap-3 text-[10px] text-[#5C6460]">
+          <div className="mt-1 flex items-center gap-3 text-[10px] text-[#5C6460] dark:text-[#A6B0A9]">
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-sm bg-[#5B7A8C]" /> Approved
+              <span
+                className="w-2 h-2 rounded-sm"
+                style={{ backgroundColor: chartPalette.secondary }}
+              />{' '}
+              Approved
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-sm bg-[#C18A32]" /> Recommended
+              <span
+                className="w-2 h-2 rounded-sm"
+                style={{ backgroundColor: chartPalette.warning }}
+              />{' '}
+              Recommended
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-sm bg-[#4A6B5D]" /> Unassigned
+              <span
+                className="w-2 h-2 rounded-sm"
+                style={{ backgroundColor: chartPalette.primary }}
+              />{' '}
+              Unassigned
             </span>
           </div>
         </div>
@@ -442,10 +470,12 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
         {/* 5. Geographic Incident Distribution */}
         <div className="p-4">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460]">
+            <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
               5. Geographic Exposure (At Risk)
             </span>
-            <span className="text-[10.5px] text-[#848B87]">Click bar to focus</span>
+            <span className="text-[10.5px] text-[#848B87] dark:text-[#7C8780]">
+              Click bar to focus
+            </span>
           </div>
           <div className="h-[150px] w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -454,12 +484,12 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
                 layout="vertical"
                 margin={{ top: 2, right: 12, left: 4, bottom: 0 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E6E2DA" horizontal={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={chartPalette.grid} horizontal={false} />
                 <XAxis
                   type="number"
                   allowDecimals={false}
-                  tick={{ fontSize: 10, fill: '#5C6460', fontFamily: 'JetBrains Mono' }}
-                  axisLine={{ stroke: '#E6E2DA' }}
+                  tick={{ fontSize: 10, fill: chartPalette.tickText, fontFamily: 'JetBrains Mono' }}
+                  axisLine={{ stroke: chartPalette.axisLine }}
                   tickLine={false}
                 />
                 <YAxis
@@ -467,7 +497,7 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
                   dataKey="neighborhood"
                   width={84}
                   interval={0}
-                  tick={{ fontSize: 10.5, fill: '#1E2321' }}
+                  tick={{ fontSize: 10.5, fill: chartPalette.labelText }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -476,18 +506,10 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
                     `${value} people (Priority ${entry?.payload?.priority ?? 0})`,
                     entry?.payload?.fullNeighborhood ?? 'Sector',
                   ]}
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #E6E2DA',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                  }}
+                  contentStyle={tooltipStyle}
+                  itemStyle={{ color: chartPalette.tooltipText }}
                 />
-                <Bar
-                  dataKey="peopleAtRisk"
-                  radius={[0, 3, 3, 0]}
-                  cursor="pointer"
-                >
+                <Bar dataKey="peopleAtRisk" radius={[0, 3, 3, 0]} cursor="pointer">
                   {geographicData.map((entry) => (
                     <Cell
                       key={entry.clusterId}
@@ -505,12 +527,14 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
         <div className="p-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460]">
+              <span className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
                 6. Contradiction &amp; Consistency
               </span>
               <span
                 className={`font-mono-tech text-[10.5px] ${
-                  flaggedClusters.length > 0 ? 'text-[#9A3F29] font-semibold' : 'text-[#2F5A45]'
+                  flaggedClusters.length > 0
+                    ? 'text-[#9A3F29] dark:text-[#D17B62] font-semibold'
+                    : 'text-[#2F5A45] dark:text-[#88A995]'
                 }`}
               >
                 {flaggedClusters.length} flagged
@@ -522,37 +546,29 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
                   data={consistencyData}
                   margin={{ top: 4, right: 6, left: -26, bottom: 0 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E6E2DA" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={chartPalette.grid} vertical={false} />
                   <XAxis
                     dataKey="clusterId"
-                    tick={{ fontSize: 9.5, fill: '#5C6460', fontFamily: 'JetBrains Mono' }}
-                    axisLine={{ stroke: '#E6E2DA' }}
+                    tick={{ fontSize: 9.5, fill: chartPalette.tickText, fontFamily: 'JetBrains Mono' }}
+                    axisLine={{ stroke: chartPalette.axisLine }}
                     tickLine={false}
                   />
                   <YAxis
                     domain={[0, 20]}
-                    tick={{ fontSize: 10, fill: '#5C6460', fontFamily: 'JetBrains Mono' }}
+                    tick={{ fontSize: 10, fill: chartPalette.tickText, fontFamily: 'JetBrains Mono' }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
                     formatter={(val: unknown) => [`${val} / 20`, 'Consistency']}
-                    contentStyle={{
-                      backgroundColor: '#FFFFFF',
-                      border: '1px solid #E6E2DA',
-                      borderRadius: '6px',
-                      fontSize: '11px',
-                    }}
+                    contentStyle={tooltipStyle}
+                    itemStyle={{ color: chartPalette.tooltipText }}
                   />
-                  <Bar
-                    dataKey="consistency"
-                    radius={[3, 3, 0, 0]}
-                    cursor="pointer"
-                  >
+                  <Bar dataKey="consistency" radius={[3, 3, 0, 0]} cursor="pointer">
                     {consistencyData.map((entry) => (
                       <Cell
                         key={entry.clusterId}
-                        fill={entry.hasContradiction ? '#B85D43' : '#4A6B5D'}
+                        fill={entry.hasContradiction ? chartPalette.critical : chartPalette.primary}
                         onClick={() => onSelectCluster(entry.clusterId)}
                       />
                     ))}
@@ -566,7 +582,7 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
             <button
               type="button"
               onClick={() => onSelectCluster(flaggedClusters[0].id)}
-              className="mt-2 w-full text-left rounded border border-[#B85D43]/35 bg-[#F8ECE8] px-2.5 py-1.5 text-[11px] text-[#9A3F29] hover:bg-[#F5E3DD] transition-colors cursor-pointer"
+              className="mt-2 w-full text-left rounded border border-[#B85D43]/35 dark:border-[#D17B62]/45 bg-[#F8ECE8] dark:bg-[#2E201C] px-2.5 py-1.5 text-[11px] text-[#9A3F29] dark:text-[#E59B85] hover:bg-[#F5E3DD] dark:hover:bg-[#382520] transition-colors cursor-pointer"
             >
               <div className="flex items-center justify-between gap-2 font-semibold">
                 <span className="inline-flex items-center gap-1">
@@ -580,7 +596,7 @@ export const OperationalChartsPanel: React.FC<OperationalChartsPanelProps> = ({
               </p>
             </button>
           ) : (
-            <div className="mt-2 rounded border border-[#4A6B5D]/25 bg-[#E8F1EC] px-2.5 py-1.5 text-[11px] text-[#2F5A45] flex items-center gap-1.5">
+            <div className="mt-2 rounded border border-[#4A6B5D]/25 dark:border-[#88A995]/35 bg-[#E8F1EC] dark:bg-[#1F2D26] px-2.5 py-1.5 text-[11px] text-[#2F5A45] dark:text-[#9CC0AA] flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
               <span>All active incident clusters report consistent ground conditions.</span>
             </div>

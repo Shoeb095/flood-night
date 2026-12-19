@@ -28,11 +28,21 @@ app.post('/api/triage', async (req, res) => {
       return;
     }
 
+    const validCoords =
+      body.submittedCoords &&
+      typeof body.submittedCoords.lat === 'number' &&
+      typeof body.submittedCoords.lng === 'number' &&
+      Number.isFinite(body.submittedCoords.lat) &&
+      Number.isFinite(body.submittedCoords.lng)
+        ? { lat: body.submittedCoords.lat, lng: body.submittedCoords.lng }
+        : undefined;
+
     const payload: TriageRequestPayload = {
       channel: body.channel ?? 'WhatsApp',
       text: body.text.trim(),
       reporterLabel: body.reporterLabel,
       locationHint: typeof body.locationHint === 'string' ? body.locationHint.trim() : undefined,
+      submittedCoords: validCoords,
       hasEvidenceImage: Boolean(body.hasEvidenceImage),
       existingClusters: Array.isArray(body.existingClusters) ? body.existingClusters : [],
     };

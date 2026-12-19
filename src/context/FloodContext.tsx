@@ -7,6 +7,7 @@ import {
 } from '../data/seedData';
 import type {
   ClusterStatus,
+  Coordinates,
   DecisionLogEntry,
   GeminiTriageResponse,
   IncidentCluster,
@@ -31,6 +32,7 @@ interface ApplyTriageExtras {
   evidenceImage?: string;
   evidenceCaption?: string;
   resolvedUnverifiedId?: string;
+  submittedCoords?: Coordinates;
 }
 
 interface FloodContextValue {
@@ -145,6 +147,14 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         prev.unverifiedReports.length;
       const nextRptId = `RPT-${String(totalReports + 1).padStart(3, '0')}`;
 
+      const formattedSourceLabel = (() => {
+        const trimmed = reporterLabel.trim();
+        if (channel === 'Citizen Web Portal') {
+          return trimmed ? `Citizen Web Portal (${trimmed})` : 'Citizen Web Portal';
+        }
+        return trimmed || `${channel} Live Intake`;
+      })();
+
       if (result.action === 'ROUTED_TO_NEEDS_VERIFICATION') {
         const nextUnvId = `UNV-${String(prev.unverifiedReports.length + 1).padStart(3, '0')}`;
         unverifiedId = nextUnvId;
@@ -153,7 +163,10 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           channel,
           text,
           timestamp,
-          reporterLabel: reporterLabel.trim() || `${channel} Citizen`,
+          reporterLabel:
+            channel === 'Citizen Web Portal'
+              ? formattedSourceLabel
+              : reporterLabel.trim() || `${channel} Citizen`,
           incidentType: result.extracted.incidentType,
           peopleAtRisk: result.extracted.peopleAtRisk,
           urgency: result.extracted.urgency,
@@ -180,7 +193,7 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         channel,
         text,
         timestamp,
-        reporterLabel: reporterLabel.trim() || `${channel} Live Intake`,
+        reporterLabel: formattedSourceLabel,
         isSeeded: false,
         evidenceImage: extras?.evidenceImage,
         evidenceCaption: extras?.evidenceCaption,
@@ -272,7 +285,9 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nextClusterId = `FLD-${String(prev.clusters.length + 1).padStart(3, '0')}`;
       createdOrUpdatedClusterId = nextClusterId;
 
-      const coords = result.extracted.approxCoords ?? { lat: 17.4126, lng: 78.541 };
+      const coords =
+        result.extracted.approxCoords ??
+        extras?.submittedCoords ?? { lat: 17.4126, lng: 78.541 };
       const nextStatus: ClusterStatus = result.contradictionDetected
         ? 'Contradiction Flagged'
         : result.reliabilityScore >= 75

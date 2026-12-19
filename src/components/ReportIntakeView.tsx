@@ -8,6 +8,7 @@ import {
   Code2,
   Cpu,
   GitMerge,
+  Globe,
   HelpCircle,
   ImagePlus,
   MapPin,
@@ -34,8 +35,10 @@ import {
   YAxis,
 } from 'recharts';
 import { useFlood } from '../context/FloodContext';
+import { type ResolvedTheme, useTheme } from '../context/ThemeContext';
 import type {
   ClusterSummaryForAI,
+  Coordinates,
   GeminiTriageResponse,
   IntakeDraft,
   ReportChannel,
@@ -57,6 +60,7 @@ const CHANNELS: Array<{ id: ReportChannel; icon: React.ReactNode }> = [
   { id: 'Phone Call', icon: <Phone className="w-3.5 h-3.5" strokeWidth={1.65} /> },
   { id: 'Social Media', icon: <Radio className="w-3.5 h-3.5" strokeWidth={1.65} /> },
   { id: 'Helpline', icon: <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.65} /> },
+  { id: 'Citizen Web Portal', icon: <Globe className="w-3.5 h-3.5" strokeWidth={1.65} /> },
 ];
 
 interface QuickFillPreset {
@@ -66,10 +70,23 @@ interface QuickFillPreset {
   channel: ReportChannel;
   reporterLabel: string;
   locationHint: string;
+  lat: string;
+  lng: string;
   text: string;
 }
 
 const QUICK_FILL_PRESETS: QuickFillPreset[] = [
+  {
+    id: 'citizen-portal',
+    label: 'Citizen Web Portal — GPS Pin & Flooded Colony',
+    tag: 'Web Portal',
+    channel: 'Citizen Web Portal',
+    reporterLabel: '',
+    locationHint: 'Kothapet Musi Low-Lying Bank',
+    lat: '17.3713',
+    lng: '78.5432',
+    text: 'Citizen portal report: Stormwater backing up into Kothapet ground-floor apartments near Musi bank. Water above knee height, 6 residents including 2 elderly waiting for evacuation.',
+  },
   {
     id: 'duplicate',
     label: 'Duplicate Corroboration — Uppal Bridge',
@@ -77,6 +94,8 @@ const QUICK_FILL_PRESETS: QuickFillPreset[] = [
     channel: 'WhatsApp',
     reporterLabel: 'Commuter WhatsApp Tip',
     locationHint: 'Uppal Ring Road Bridge, Metro Pillar C142',
+    lat: '',
+    lng: '',
     text: 'Uppal bridge west ramp near metro pillar C142 flooded waist-high. 5 more people stranded on divider wall waiting for boat rescue.',
   },
   {
@@ -86,6 +105,8 @@ const QUICK_FILL_PRESETS: QuickFillPreset[] = [
     channel: 'Social Media',
     reporterLabel: '@hyd_night_drive',
     locationHint: 'Uppal bridge west approach toward Ramanthapur',
+    lat: '',
+    lng: '',
     text: 'Just drove across Uppal bridge west approach toward Ramanthapur—road is clear and passable, traffic moving smoothly, no flooding seen.',
   },
   {
@@ -95,6 +116,8 @@ const QUICK_FILL_PRESETS: QuickFillPreset[] = [
     channel: 'Phone Call',
     reporterLabel: 'Dropped Call #8821',
     locationHint: '',
+    lat: '',
+    lng: '',
     text: 'Water rising inside bedroom near big banyan tree behind blue gate! 3 elderly residents cannot walk, phone battery 2%, please help fast!',
   },
   {
@@ -104,19 +127,24 @@ const QUICK_FILL_PRESETS: QuickFillPreset[] = [
     channel: 'Helpline',
     reporterLabel: 'GHMC Helpline #1148',
     locationHint: 'Malkajgiri Railway Underbridge',
+    lat: '',
+    lng: '',
     text: 'Malkajgiri railway underbridge submerged up to 5 feet after drain backflow. School van with 7 passengers stranded near Safilguda ramp.',
   },
 ];
 
-function createPreviewPin(score: number): L.DivIcon {
+function createPreviewPin(score: number, theme: ResolvedTheme): L.DivIcon {
+  const isDark = theme === 'dark';
   return L.divIcon({
     className: 'flood-pin-icon',
     html: `<div style="
       width:34px;height:26px;border-radius:6px;
-      background:#1E2321;border:2px solid #4A6B5D;color:#FFFFFF;
+      background:${isDark ? '#F0F1EC' : '#1E2321'};
+      border:2px solid ${isDark ? '#88A995' : '#4A6B5D'};
+      color:${isDark ? '#171B19' : '#FFFFFF'};
       font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:600;
       display:flex;align-items:center;justify-content:center;
-      box-shadow:0 2px 6px rgba(30,35,33,0.22);
+      box-shadow:0 2px 6px rgba(0,0,0,0.25);
     ">${score}</div>`,
     iconSize: [34, 26],
     iconAnchor: [17, 13],
@@ -130,10 +158,14 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
   onClearDraft,
 }) => {
   const { clusters, unverifiedReports, applyTriageResult } = useFlood();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
 
   const [channel, setChannel] = useState<ReportChannel>('WhatsApp');
   const [reporterLabel, setReporterLabel] = useState<string>('');
   const [locationHint, setLocationHint] = useState<string>('');
+  const [latInput, setLatInput] = useState<string>('');
+  const [lngInput, setLngInput] = useState<string>('');
   const [text, setText] = useState<string>('');
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [investigatingUnverifiedId, setInvestigatingUnverifiedId] = useState<string | undefined>(
@@ -143,6 +175,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
   const [evidenceCaption, setEvidenceCaption] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [engineState, setEngineState] = useState<ApiEngineState>('checking');
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
 
@@ -178,9 +211,12 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
       setReporterLabel(initialDraft.reporterLabel);
       setLocationHint(initialDraft.locationHint);
       setText(initialDraft.text);
+      setLatInput('');
+      setLngInput('');
       setInvestigatingUnverifiedId(initialDraft.unverifiedId);
       setActivePresetId(null);
       setErrorMsg(null);
+      setSuccessMsg(null);
     }
   }, [initialDraft]);
 
@@ -188,16 +224,21 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
     setChannel(preset.channel);
     setReporterLabel(preset.reporterLabel);
     setLocationHint(preset.locationHint);
+    setLatInput(preset.lat);
+    setLngInput(preset.lng);
     setText(preset.text);
     setActivePresetId(preset.id);
     setInvestigatingUnverifiedId(undefined);
     onClearDraft?.();
     setErrorMsg(null);
+    setSuccessMsg(null);
   };
 
   const handleClearForm = () => {
     setReporterLabel('');
     setLocationHint('');
+    setLatInput('');
+    setLngInput('');
     setText('');
     setEvidenceImage(undefined);
     setEvidenceCaption('');
@@ -205,6 +246,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
     setInvestigatingUnverifiedId(undefined);
     onClearDraft?.();
     setErrorMsg(null);
+    setSuccessMsg(null);
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -229,11 +271,41 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const parseOptionalCoords = (): { coords?: Coordinates; error?: string } => {
+    const latTrim = latInput.trim();
+    const lngTrim = lngInput.trim();
+    if (!latTrim && !lngTrim) return {};
+    if (!latTrim || !lngTrim) {
+      return {
+        error: 'Enter both Latitude and Longitude, or leave both coordinate fields blank.',
+      };
+    }
+    const lat = Number(latTrim);
+    const lng = Number(lngTrim);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return { error: 'Coordinates must be valid decimal numbers (e.g., 17.4126, 78.5410).' };
+    }
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return {
+        error: 'Latitude must be between -90 and 90; Longitude must be between -180 and 180.',
+      };
+    }
+    return { coords: { lat, lng } };
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSuccessMsg(null);
+
     const trimmed = text.trim();
     if (!trimmed) {
-      setErrorMsg('Enter an incoming citizen report or load a scenario to analyze.');
+      setErrorMsg('Enter an incoming flood description or load a scenario to analyze.');
+      return;
+    }
+
+    const { coords: submittedCoords, error: coordError } = parseOptionalCoords();
+    if (coordError) {
+      setErrorMsg(coordError);
       return;
     }
 
@@ -262,6 +334,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
           text: trimmed,
           reporterLabel: reporterLabel.trim() || undefined,
           locationHint: locationHint.trim() || undefined,
+          submittedCoords,
           hasEvidenceImage: Boolean(evidenceImage),
           existingClusters,
         }),
@@ -287,11 +360,17 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
         evidenceImage,
         evidenceCaption: evidenceCaption || undefined,
         resolvedUnverifiedId: investigatingUnverifiedId,
+        submittedCoords,
       });
 
       setEngineState(triageData.source === 'gemini-2.5-flash' ? 'gemini' : 'fallback');
       setInvestigatingUnverifiedId(undefined);
       onClearDraft?.();
+
+      const destLabel = applied.createdOrUpdatedClusterId
+        ? `Cluster ${applied.createdOrUpdatedClusterId}`
+        : `Verification Queue ${applied.unverifiedId}`;
+      setSuccessMsg(`Saved ${channel} submission and routed to ${destLabel}.`);
 
       setLastResult({
         response: triageData,
@@ -317,35 +396,43 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
   const breakdownChartData = useMemo(() => {
     if (!lastResult) return [];
     const b = lastResult.response.reliabilityBreakdown;
+    const pColor = isDark ? '#88A995' : '#4A6B5D';
+    const sColor = isDark ? '#91AFC0' : '#5B7A8C';
+    const cColor = isDark ? '#D17B62' : '#B85D43';
     return [
-      { factor: 'Corroboration', score: b.corroboration, max: 35, fill: '#4A6B5D' },
-      { factor: 'Specificity', score: b.specificity, max: 30, fill: '#5B7A8C' },
+      { factor: 'Corroboration', score: b.corroboration, max: 35, fill: pColor },
+      { factor: 'Specificity', score: b.specificity, max: 30, fill: sColor },
       {
         factor: 'Consistency',
         score: b.consistency,
         max: 20,
-        fill: b.consistency <= 8 ? '#B85D43' : '#4A6B5D',
+        fill: b.consistency <= 8 ? cColor : pColor,
       },
-      { factor: 'Recency', score: b.recency, max: 15, fill: '#2F5A45' },
+      { factor: 'Recency', score: b.recency, max: 15, fill: isDark ? '#6D8F7B' : '#2F5A45' },
     ];
-  }, [lastResult]);
+  }, [lastResult, isDark]);
+
+  const previewPinIcon = useMemo(() => {
+    if (!lastResult) return null;
+    return createPreviewPin(lastResult.response.reliabilityScore, resolvedTheme);
+  }, [lastResult, resolvedTheme]);
 
   const actionSummary = (action: GeminiTriageResponse['action']) => {
     switch (action) {
       case 'MERGED_INTO_CLUSTER':
         return {
           title: 'Duplicate Matched — Merged into Active Cluster',
-          pill: 'bg-[#E8F1EC] border-[#4A6B5D]/30 text-[#2F5A45]',
+          pill: 'bg-[#E8F1EC] border-[#4A6B5D]/30 text-[#2F5A45] dark:bg-[#1F2D26] dark:border-[#88A995]/40 dark:text-[#9CC0AA]',
         };
       case 'CREATED_NEW_CLUSTER':
         return {
           title: 'Distinct Location Verified — Created New Cluster',
-          pill: 'bg-[#EBF0F4] border-[#5B7A8C]/35 text-[#3B5A6E]',
+          pill: 'bg-[#EBF0F4] border-[#5B7A8C]/35 text-[#3B5A6E] dark:bg-[#1E2930] dark:border-[#91AFC0]/40 dark:text-[#A5C2D2]',
         };
       case 'ROUTED_TO_NEEDS_VERIFICATION':
         return {
           title: 'Insufficient Location Anchor — Held for Verification',
-          pill: 'bg-[#FEF5E4] border-[#C18A32]/40 text-[#8F6114]',
+          pill: 'bg-[#FEF5E4] border-[#C18A32]/40 text-[#8F6114] dark:bg-[#2B2417] dark:border-[#D6A146]/45 dark:text-[#E6B96C]',
         };
     }
   };
@@ -353,18 +440,18 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Investigation Workspace Bar */}
-      <div className="bg-[#FFFFFF] border border-[#E6E2DA] rounded-md px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="font-display text-[15px] font-semibold text-[#1E2321]">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-[15px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
               Incoming Report Intake &amp; AI Triage Investigation
             </h1>
-            <span className="hidden md:inline-block font-mono-tech text-[10.5px] px-2 py-0.5 rounded bg-[#FAF8F4] border border-[#E6E2DA] text-[#5C6460]">
+            <span className="hidden md:inline-block font-mono-tech text-[10.5px] px-2 py-0.5 rounded bg-[#FAF8F4] dark:bg-[#171B19] border border-[#E6E2DA] dark:border-[#343D37] text-[#5C6460] dark:text-[#A6B0A9]">
               POST /api/triage
             </span>
           </div>
-          <p className="text-xs text-[#5C6460] mt-0.5">
-            Structured field extraction, cluster deduplication, contradiction detection, and non-hallucination location safety guard.
+          <p className="text-xs text-[#5C6460] dark:text-[#A6B0A9] mt-0.5">
+            Structured field extraction across citizen channels including Citizen Web Portal, cluster deduplication, contradiction detection, and non-hallucination location safety guard.
           </p>
         </div>
 
@@ -372,12 +459,12 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
           <div
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-mono-tech ${
               engineState === 'gemini'
-                ? 'bg-[#E8F1EC] border-[#4A6B5D]/30 text-[#2F5A45]'
+                ? 'bg-[#E8F1EC] border-[#4A6B5D]/30 text-[#2F5A45] dark:bg-[#1F2D26] dark:border-[#88A995]/35 dark:text-[#9CC0AA]'
                 : engineState === 'fallback'
-                  ? 'bg-[#FEF5E4] border-[#C18A32]/35 text-[#8F6114]'
+                  ? 'bg-[#FEF5E4] border-[#C18A32]/35 text-[#8F6114] dark:bg-[#2B2417] dark:border-[#D6A146]/40 dark:text-[#E6B96C]'
                   : engineState === 'offline'
-                    ? 'bg-[#F8ECE8] border-[#B85D43]/35 text-[#9A3F29]'
-                    : 'bg-[#FAF8F4] border-[#E6E2DA] text-[#5C6460]'
+                    ? 'bg-[#F8ECE8] border-[#B85D43]/35 text-[#9A3F29] dark:bg-[#2E201C] dark:border-[#D17B62]/40 dark:text-[#E59B85]'
+                    : 'bg-[#FAF8F4] border-[#E6E2DA] text-[#5C6460] dark:bg-[#171B19] dark:border-[#343D37] dark:text-[#A6B0A9]'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" strokeWidth={1.65} />
@@ -396,7 +483,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
               type="button"
               onClick={checkHealth}
               title="Retry API health check"
-              className="p-1.5 rounded border border-[#E6E2DA] bg-[#FAF8F4] hover:bg-[#FFFFFF] text-[#5C6460] hover:text-[#1E2321] cursor-pointer"
+              className="p-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] hover:bg-[#FFFFFF] dark:hover:bg-[#28302B] text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC] cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.65} />
             </button>
@@ -406,15 +493,17 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
 
       {/* Two-Column Investigation Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* LEFT COLUMN: Source, Natural-Language Input, Location, Evidence & Scenarios */}
+        {/* LEFT COLUMN: Source, Natural-Language Input, Location/Coords, Evidence & Scenarios */}
         <section
           aria-label="Report Submission Workbench"
-          className="lg:col-span-5 bg-[#FFFFFF] border border-[#E6E2DA] rounded-md p-4 space-y-4"
+          className="lg:col-span-5 bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md p-4 space-y-4"
         >
           {investigatingUnverifiedId && (
-            <div className="rounded border border-[#C18A32]/40 bg-[#FEF5E4] px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] text-[#8F6114]">
+            <div className="rounded border border-[#C18A32]/40 dark:border-[#D6A146]/45 bg-[#FEF5E4] dark:bg-[#2B2417] px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] text-[#8F6114] dark:text-[#E6B96C]">
               <span>
-                Investigating <span className="font-mono-tech font-semibold">{investigatingUnverifiedId}</span> — add callback location hint to resolve.
+                Investigating{' '}
+                <span className="font-mono-tech font-semibold">{investigatingUnverifiedId}</span> —
+                add callback location hint or coordinates to resolve.
               </span>
               <button
                 type="button"
@@ -429,10 +518,12 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
           {/* Quick-Fill Scenarios */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10.5px] uppercase tracking-wider font-semibold text-[#5C6460]">
+              <span className="text-[10.5px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
                 Quick-Fill Investigation Scenarios
               </span>
-              <span className="text-[10.5px] text-[#848B87]">4 test paths</span>
+              <span className="text-[10.5px] text-[#848B87] dark:text-[#7C8780]">
+                {QUICK_FILL_PRESETS.length} test paths
+              </span>
             </div>
             <div className="space-y-1.5">
               {QUICK_FILL_PRESETS.map((preset) => {
@@ -444,12 +535,12 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                     onClick={() => handleQuickFill(preset)}
                     className={`w-full text-left px-3 py-2 rounded border text-xs transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                       isSelected
-                        ? 'border-[#4A6B5D] bg-[#E8F1EC]/55 text-[#1E2321]'
-                        : 'border-[#E6E2DA] bg-[#FAF8F4] hover:border-[#4A6B5D]/40 text-[#1E2321]'
+                        ? 'border-[#4A6B5D] dark:border-[#88A995] bg-[#E8F1EC]/55 dark:bg-[#1F2D26] text-[#1E2321] dark:text-[#F0F1EC]'
+                        : 'border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] hover:border-[#4A6B5D]/40 dark:hover:border-[#88A995]/50 text-[#1E2321] dark:text-[#F0F1EC]'
                     }`}
                   >
                     <span className="font-medium leading-snug">{preset.label}</span>
-                    <span className="font-mono-tech text-[10px] px-1.5 py-0.5 rounded bg-[#FFFFFF] border border-[#E6E2DA] text-[#5C6460] shrink-0">
+                    <span className="font-mono-tech text-[10px] px-1.5 py-0.5 rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] text-[#5C6460] dark:text-[#A6B0A9] shrink-0">
                       {preset.tag}
                     </span>
                   </button>
@@ -458,28 +549,36 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3.5 pt-2 border-t border-[#E6E2DA]">
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-3.5 pt-2 border-t border-[#E6E2DA] dark:border-[#343D37]"
+          >
             {/* Report Source Channel */}
             <div>
-              <label className="block text-[11px] font-semibold text-[#1E2321] mb-1.5">
+              <label className="block text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC] mb-1.5">
                 Report Source Channel
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {CHANNELS.map((ch) => (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => setChannel(ch.id)}
-                    className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded border text-[11.5px] font-medium transition-colors cursor-pointer ${
-                      channel === ch.id
-                        ? 'bg-[#4A6B5D] border-[#4A6B5D] text-[#FFFFFF]'
-                        : 'bg-[#FFFFFF] border-[#E6E2DA] text-[#5C6460] hover:bg-[#FAF8F4] hover:text-[#1E2321]'
-                    }`}
-                  >
-                    {ch.icon}
-                    <span>{ch.id}</span>
-                  </button>
-                ))}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {CHANNELS.map((ch) => {
+                  const isPortal = ch.id === 'Citizen Web Portal';
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => setChannel(ch.id)}
+                      className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded border text-[11px] font-medium transition-colors cursor-pointer ${
+                        isPortal ? 'col-span-2 sm:col-span-2' : ''
+                      } ${
+                        channel === ch.id
+                          ? 'bg-[#4A6B5D] border-[#4A6B5D] text-[#FFFFFF] dark:bg-[#88A995] dark:border-[#88A995] dark:text-[#141916]'
+                          : 'bg-[#FFFFFF] dark:bg-[#171B19] border-[#E6E2DA] dark:border-[#343D37] text-[#5C6460] dark:text-[#A6B0A9] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
+                      }`}
+                    >
+                      {ch.icon}
+                      <span className="truncate">{ch.id}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -488,11 +587,13 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
               <div className="flex items-center justify-between mb-1">
                 <label
                   htmlFor="report-text"
-                  className="text-[11px] font-semibold text-[#1E2321]"
+                  className="text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]"
                 >
-                  Natural-Language Incoming Report
+                  {channel === 'Citizen Web Portal'
+                    ? 'Flood Description (Citizen Report)'
+                    : 'Natural-Language Incoming Report'}
                 </label>
-                <span className="font-mono-tech text-[10px] text-[#848B87]">
+                <span className="font-mono-tech text-[10px] text-[#848B87] dark:text-[#7C8780]">
                   {text.length} chars
                 </span>
               </div>
@@ -503,6 +604,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                 onChange={(e) => {
                   setText(e.target.value);
                   if (errorMsg) setErrorMsg(null);
+                  if (successMsg) setSuccessMsg(null);
                 }}
                 onKeyDown={(e) => {
                   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isLoading) {
@@ -510,65 +612,130 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                     e.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder="Paste raw WhatsApp distress message, emergency helpline transcript, or social media post..."
-                className="w-full rounded border border-[#E6E2DA] bg-[#FFFFFF] px-3 py-2 text-xs text-[#1E2321] leading-relaxed placeholder:text-[#848B87] focus:outline-none focus:border-[#4A6B5D] focus:ring-1 focus:ring-[#4A6B5D]"
+                placeholder={
+                  channel === 'Citizen Web Portal'
+                    ? 'Describe water depth, trapped residents, hazards, or access conditions...'
+                    : 'Paste raw WhatsApp distress message, emergency helpline transcript, or social media post...'
+                }
+                className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] px-3 py-2 text-xs text-[#1E2321] dark:text-[#F0F1EC] leading-relaxed placeholder:text-[#848B87] dark:placeholder:text-[#7C8780] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#88A995] focus:ring-1 focus:ring-[#4A6B5D] dark:focus:ring-[#88A995]"
               />
             </div>
 
-            {/* Location Hint & Source Handle */}
+            {/* Landmark & Optional Contact Information */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label
                   htmlFor="location-hint"
-                  className="block text-[11px] font-semibold text-[#1E2321] mb-1"
+                  className="block text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC] mb-1"
                 >
-                  Location / Ward Hint <span className="font-normal text-[#848B87]">(optional)</span>
+                  Landmark / Ward{' '}
+                  <span className="font-normal text-[#848B87] dark:text-[#7C8780]">(optional)</span>
                 </label>
                 <input
                   id="location-hint"
                   type="text"
                   value={locationHint}
-                  onChange={(e) => setLocationHint(e.target.value)}
+                  onChange={(e) => {
+                    setLocationHint(e.target.value);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
                   placeholder="e.g., Tarnaka Lane 4"
-                  className="w-full rounded border border-[#E6E2DA] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#1E2321] placeholder:text-[#848B87] focus:outline-none focus:border-[#4A6B5D]"
+                  className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] px-2.5 py-1.5 text-xs text-[#1E2321] dark:text-[#F0F1EC] placeholder:text-[#848B87] dark:placeholder:text-[#7C8780] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#88A995]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="reporter-label"
-                  className="block text-[11px] font-semibold text-[#1E2321] mb-1"
+                  className="block text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC] mb-1"
                 >
-                  Caller / Handle <span className="font-normal text-[#848B87]">(optional)</span>
+                  {channel === 'Citizen Web Portal' ? 'Contact Info' : 'Caller / Handle'}{' '}
+                  <span className="font-normal text-[#848B87] dark:text-[#7C8780]">(optional)</span>
                 </label>
                 <input
                   id="reporter-label"
                   type="text"
                   value={reporterLabel}
                   onChange={(e) => setReporterLabel(e.target.value)}
-                  placeholder="e.g., Dial 100, @hyd_watch"
-                  className="w-full rounded border border-[#E6E2DA] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#1E2321] placeholder:text-[#848B87] focus:outline-none focus:border-[#4A6B5D]"
+                  placeholder={
+                    channel === 'Citizen Web Portal'
+                      ? 'Optional phone, email, or name'
+                      : 'e.g., Dial 100, @hyd_watch'
+                  }
+                  className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] px-2.5 py-1.5 text-xs text-[#1E2321] dark:text-[#F0F1EC] placeholder:text-[#848B87] dark:placeholder:text-[#7C8780] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#88A995]"
+                />
+              </div>
+            </div>
+
+            {/* Optional Coordinates (Latitude / Longitude) */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                  Coordinates (Lat / Lng){' '}
+                  <span className="font-normal text-[#848B87] dark:text-[#7C8780]">(optional)</span>
+                </span>
+                {(latInput || lngInput) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLatInput('');
+                      setLngInput('');
+                      setErrorMsg(null);
+                    }}
+                    className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC] cursor-pointer"
+                  >
+                    Clear coords
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <input
+                  id="coord-lat"
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Latitude (optional)"
+                  value={latInput}
+                  onChange={(e) => {
+                    setLatInput(e.target.value);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  placeholder="Lat (e.g. 17.4126)"
+                  className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] px-2.5 py-1.5 text-xs font-mono-tech text-[#1E2321] dark:text-[#F0F1EC] placeholder:font-sans placeholder:text-[#848B87] dark:placeholder:text-[#7C8780] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#88A995]"
+                />
+                <input
+                  id="coord-lng"
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Longitude (optional)"
+                  value={lngInput}
+                  onChange={(e) => {
+                    setLngInput(e.target.value);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  placeholder="Lng (e.g. 78.5410)"
+                  className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] px-2.5 py-1.5 text-xs font-mono-tech text-[#1E2321] dark:text-[#F0F1EC] placeholder:font-sans placeholder:text-[#848B87] dark:placeholder:text-[#7C8780] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#88A995]"
                 />
               </div>
             </div>
 
             {/* Optional Field Evidence Attachment */}
             <div>
-              <span className="block text-[11px] font-semibold text-[#1E2321] mb-1">
-                Field Photo Evidence <span className="font-normal text-[#848B87]">(optional)</span>
+              <span className="block text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC] mb-1">
+                Field Photo Evidence{' '}
+                <span className="font-normal text-[#848B87] dark:text-[#7C8780]">(optional)</span>
               </span>
               {evidenceImage ? (
-                <div className="rounded border border-[#E6E2DA] bg-[#FAF8F4] p-2 flex items-center gap-2.5">
+                <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] p-2 flex items-center gap-2.5">
                   <img
                     src={evidenceImage}
                     alt="Attached evidence preview"
-                    className="w-12 h-12 object-cover rounded border border-[#E6E2DA] shrink-0"
+                    className="w-12 h-12 object-cover rounded border border-[#E6E2DA] dark:border-[#343D37] shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[11.5px] font-medium text-[#1E2321] truncate">
+                    <p className="text-[11.5px] font-medium text-[#1E2321] dark:text-[#F0F1EC] truncate">
                       {evidenceCaption || 'Evidence attached'}
                     </p>
-                    <p className="text-[10.5px] text-[#5C6460]">
+                    <p className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9]">
                       Included in specificity scoring
                     </p>
                   </div>
@@ -579,18 +746,23 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                       setEvidenceCaption('');
                     }}
                     aria-label="Remove evidence image"
-                    className="p-1 rounded text-[#5C6460] hover:text-[#B85D43] hover:bg-[#F8ECE8] cursor-pointer"
+                    className="p-1 rounded text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#B85D43] dark:hover:text-[#D17B62] hover:bg-[#F8ECE8] dark:hover:bg-[#2E201C] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
               ) : (
-                <label className="flex items-center justify-between gap-2 rounded border border-dashed border-[#D3CEC3] bg-[#FAF8F4] hover:border-[#4A6B5D] px-3 py-2 cursor-pointer transition-colors">
-                  <span className="inline-flex items-center gap-2 text-[11.5px] text-[#5C6460]">
-                    <ImagePlus className="w-3.5 h-3.5 text-[#4A6B5D]" strokeWidth={1.65} />
+                <label className="flex items-center justify-between gap-2 rounded border border-dashed border-[#D3CEC3] dark:border-[#46534A] bg-[#FAF8F4] dark:bg-[#171B19] hover:border-[#4A6B5D] dark:hover:border-[#88A995] px-3 py-2 cursor-pointer transition-colors">
+                  <span className="inline-flex items-center gap-2 text-[11.5px] text-[#5C6460] dark:text-[#A6B0A9]">
+                    <ImagePlus
+                      className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995]"
+                      strokeWidth={1.65}
+                    />
                     <span>Attach flood image (&lt; 1.5 MB)</span>
                   </span>
-                  <span className="text-[11px] font-medium text-[#4A6B5D]">Select file</span>
+                  <span className="text-[11px] font-medium text-[#4A6B5D] dark:text-[#88A995]">
+                    Select file
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
@@ -604,7 +776,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
             {errorMsg && (
               <div
                 role="alert"
-                className="rounded border border-[#B85D43]/40 bg-[#F8ECE8] px-3 py-2 flex items-start gap-2 text-[11.5px] text-[#9A3F29]"
+                className="rounded border border-[#B85D43]/40 dark:border-[#D17B62]/45 bg-[#F8ECE8] dark:bg-[#2E201C] px-3 py-2 flex items-start gap-2 text-[11.5px] text-[#9A3F29] dark:text-[#E59B85]"
               >
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
                 <div>
@@ -618,11 +790,21 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
               </div>
             )}
 
-            <div className="sticky bottom-0 z-20 bg-[#FFFFFF] border-t border-[#E6E2DA] -mx-4 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:px-0 lg:py-0 lg:pt-1 lg:border-t-0 flex items-center justify-between gap-2">
+            {successMsg && !errorMsg && (
+              <div
+                role="status"
+                className="rounded border border-[#4A6B5D]/35 dark:border-[#88A995]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] px-3 py-2 flex items-center gap-2 text-[11.5px] text-[#2F5A45] dark:text-[#9CC0AA]"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span className="font-medium">{successMsg}</span>
+              </div>
+            )}
+
+            <div className="sticky bottom-0 z-20 bg-[#FFFFFF] dark:bg-[#222925] border-t border-[#E6E2DA] dark:border-[#343D37] -mx-4 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:px-0 lg:py-0 lg:pt-1 lg:border-t-0 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={handleClearForm}
-                className="px-2.5 py-1.5 rounded border border-[#E6E2DA] bg-[#FAF8F4] hover:bg-[#FFFFFF] text-[11.5px] font-medium text-[#5C6460] hover:text-[#1E2321] cursor-pointer"
+                className="px-2.5 py-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] hover:bg-[#FFFFFF] dark:hover:bg-[#28302B] text-[11.5px] font-medium text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC] cursor-pointer"
               >
                 Clear
               </button>
@@ -630,7 +812,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
               <button
                 type="submit"
                 disabled={isLoading}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#4A6B5D] hover:bg-[#3B564A] disabled:opacity-60 disabled:cursor-not-allowed text-[#FFFFFF] text-xs font-medium transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#4A6B5D] hover:bg-[#3B564A] dark:bg-[#88A995] dark:hover:bg-[#769783] dark:text-[#141916] disabled:opacity-60 disabled:cursor-not-allowed text-[#FFFFFF] text-xs font-medium transition-colors cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" strokeWidth={1.65} />
                 <span>{isLoading ? 'Running Triage...' : 'Analyze & Route Report'}</span>
@@ -642,36 +824,39 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
         {/* RIGHT COLUMN: Visual AI Analysis Flow & Structured Results */}
         <section
           aria-label="Structured AI Triage Investigation Results"
-          className="lg:col-span-7 bg-[#FFFFFF] border border-[#E6E2DA] rounded-md p-4 min-h-[580px] flex flex-col"
+          className="lg:col-span-7 bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md p-4 min-h-[580px] flex flex-col"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E6E2DA]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E6E2DA] dark:border-[#343D37]">
             <div className="flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-[#4A6B5D]" strokeWidth={1.65} />
-              <h2 className="font-display text-sm font-semibold text-[#1E2321]">
+              <Cpu className="w-4 h-4 text-[#4A6B5D] dark:text-[#88A995]" strokeWidth={1.65} />
+              <h2 className="font-display text-sm font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                 Structured Triage Analysis Pipeline
               </h2>
             </div>
 
             {lastResult && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-mono-tech text-[10.5px] px-2 py-0.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[#1E2321] dark:text-[#F0F1EC]">
+                  {lastResult.submittedChannel}
+                </span>
                 <span
                   className={`font-mono-tech text-[10.5px] px-2 py-0.5 rounded border ${
                     lastResult.response.source === 'gemini-2.5-flash'
-                      ? 'bg-[#E8F1EC] border-[#4A6B5D]/30 text-[#2F5A45]'
-                      : 'bg-[#FEF5E4] border-[#C18A32]/35 text-[#8F6114]'
+                      ? 'bg-[#E8F1EC] border-[#4A6B5D]/30 text-[#2F5A45] dark:bg-[#1F2D26] dark:border-[#88A995]/35 dark:text-[#9CC0AA]'
+                      : 'bg-[#FEF5E4] border-[#C18A32]/35 text-[#8F6114] dark:bg-[#2B2417] dark:border-[#D6A146]/40 dark:text-[#E6B96C]'
                   }`}
                 >
                   {lastResult.response.source === 'gemini-2.5-flash'
                     ? 'gemini-2.5-flash'
                     : 'deterministic-fallback'}
                 </span>
-                <span className="font-mono-tech text-[10.5px] text-[#5C6460]">
+                <span className="font-mono-tech text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9]">
                   {lastResult.latencyMs} ms
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowRawJson((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#E6E2DA] bg-[#FAF8F4] text-[10.5px] font-medium text-[#5C6460] hover:text-[#1E2321] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[10.5px] font-medium text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC] cursor-pointer"
                 >
                   <Code2 className="w-3 h-3" strokeWidth={1.65} />
                   <span>{showRawJson ? 'Hide JSON' : 'Raw JSON'}</span>
@@ -681,28 +866,26 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
           </div>
 
           {isLoading ? (
-            /* Polished Loading Skeleton mirroring the 4-stage flow */
             <div className="pt-4 space-y-4 animate-pulse" aria-busy="true">
-              <div className="h-14 rounded border border-[#E6E2DA] bg-[#FAF8F4]" />
+              <div className="h-14 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19]" />
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[1, 2, 3, 4].map((n) => (
                   <div
                     key={n}
-                    className="h-16 rounded border border-[#E6E2DA] bg-[#FAF8F4]"
+                    className="h-16 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19]"
                   />
                 ))}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="h-44 rounded border border-[#E6E2DA] bg-[#FAF8F4]" />
-                <div className="h-44 rounded border border-[#E6E2DA] bg-[#FAF8F4]" />
+                <div className="h-44 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19]" />
+                <div className="h-44 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19]" />
               </div>
-              <div className="h-24 rounded border border-[#E6E2DA] bg-[#FAF8F4]" />
+              <div className="h-24 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19]" />
             </div>
           ) : !lastResult ? (
-            /* Empty / Standby State: Investigation Flow Guide + Pending Verification Queue */
             <div className="flex-1 pt-4 flex flex-col justify-between gap-5">
               <div className="space-y-3">
-                <p className="text-xs text-[#5C6460]">
+                <p className="text-xs text-[#5C6460] dark:text-[#A6B0A9]">
                   Submit a report on the left to inspect real structured JSON extraction across the 4-stage civic verification flow:
                 </p>
 
@@ -716,7 +899,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                     {
                       step: '02',
                       title: 'Geospatial Anchor Guard',
-                      desc: 'Maps verifiable landmarks only. Vague locations are held out of map pins.',
+                      desc: 'Maps verifiable landmarks or submitted GPS coordinates. Vague locations are held out of map pins.',
                     },
                     {
                       step: '03',
@@ -731,32 +914,35 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                   ].map((s) => (
                     <div
                       key={s.step}
-                      className="rounded border border-[#E6E2DA] bg-[#FAF8F4]/70 p-3"
+                      className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4]/70 dark:bg-[#171B19] p-3"
                     >
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="font-mono-tech text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FFFFFF] border border-[#E6E2DA] text-[#4A6B5D]">
+                        <span className="font-mono-tech text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] text-[#4A6B5D] dark:text-[#88A995]">
                           STEP {s.step}
                         </span>
-                        <span className="text-xs font-semibold text-[#1E2321]">{s.title}</span>
+                        <span className="text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                          {s.title}
+                        </span>
                       </div>
-                      <p className="text-[11px] text-[#5C6460] leading-relaxed">{s.desc}</p>
+                      <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] leading-relaxed">
+                        {s.desc}
+                      </p>
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* Active Unverified Queue Preview for Immediate Investigation */}
-              <div className="rounded border border-[#E6E2DA] bg-[#FAF8F4]/50 p-3.5">
+              <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4]/50 dark:bg-[#171B19] p-3.5">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-semibold text-[#1E2321]">
+                  <span className="text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                     Currently Held in Verification Queue ({unverifiedReports.length})
                   </span>
-                  <span className="text-[10.5px] text-[#5C6460]">
+                  <span className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9]">
                     Click to enrich &amp; re-triage
                   </span>
                 </div>
                 {unverifiedReports.length === 0 ? (
-                  <p className="text-[11px] text-[#5C6460]">
+                  <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
                     Verification queue is clear.
                   </p>
                 ) : (
@@ -764,19 +950,24 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                     {unverifiedReports.map((item) => (
                       <div
                         key={item.id}
-                        className="rounded border border-[#E6E2DA] bg-[#FFFFFF] p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 mb-0.5">
-                            <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321]">
+                          <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                            <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                               {item.id}
                             </span>
                             <SeverityBadge urgency={item.urgency} size="xs" />
-                            <span className="text-[10.5px] text-[#8F6114]">
+                            <span className="text-[10px] text-[#5C6460] dark:text-[#A6B0A9]">
+                              {item.channel}
+                            </span>
+                            <span className="text-[10.5px] text-[#8F6114] dark:text-[#E6B96C]">
                               Missing: {item.missingInfo[0]}
                             </span>
                           </div>
-                          <p className="text-[11px] text-[#5C6460] truncate">{item.text}</p>
+                          <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] truncate">
+                            {item.text}
+                          </p>
                         </div>
                         <button
                           type="button"
@@ -784,10 +975,12 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                             setChannel(item.channel);
                             setReporterLabel(item.reporterLabel);
                             setLocationHint('');
+                            setLatInput('');
+                            setLngInput('');
                             setText(item.text);
                             setInvestigatingUnverifiedId(item.id);
                           }}
-                          className="px-2.5 py-1 rounded border border-[#4A6B5D]/35 bg-[#E8F1EC] hover:bg-[#dcebe2] text-[#2F5A45] text-[11px] font-medium shrink-0 cursor-pointer"
+                          className="px-2.5 py-1 rounded border border-[#4A6B5D]/35 dark:border-[#88A995]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] hover:bg-[#dcebe2] dark:hover:bg-[#27382F] text-[#2F5A45] dark:text-[#9CC0AA] text-[11px] font-medium shrink-0 cursor-pointer"
                         >
                           Load into Workbench
                         </button>
@@ -801,14 +994,14 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
             /* Actual Structured AI Output Pipeline */
             <div className="pt-4 space-y-4 flex-1">
               {lastResult.response.fallbackReason && (
-                <div className="rounded border border-[#C18A32]/40 bg-[#FEF5E4] px-3 py-2 text-[11px] text-[#8F6114] flex items-center gap-2">
+                <div className="rounded border border-[#C18A32]/40 dark:border-[#D6A146]/45 bg-[#FEF5E4] dark:bg-[#2B2417] px-3 py-2 text-[11px] text-[#8F6114] dark:text-[#E6B96C] flex items-center gap-2">
                   <ShieldAlert className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                   <span>{lastResult.response.fallbackReason}</span>
                 </div>
               )}
 
               {/* Routing Decision Header */}
-              <div className="rounded border border-[#E6E2DA] bg-[#FAF8F4] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11.5px] font-medium ${
@@ -819,7 +1012,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                     {actionSummary(lastResult.response.action).title}
                   </span>
                 </div>
-                <span className="font-mono-tech text-xs font-semibold text-[#1E2321]">
+                <span className="font-mono-tech text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                   {lastResult.targetId
                     ? `Cluster ${lastResult.targetId}`
                     : `Queue ${lastResult.unverifiedId}`}
@@ -829,51 +1022,54 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
               {/* STAGE 1: Classification, Urgency, People at Risk, Extracted Location */}
               <div>
                 <div className="flex items-center gap-1.5 mb-2">
-                  <span className="font-mono-tech text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FAF8F4] border border-[#E6E2DA] text-[#4A6B5D]">
+                  <span className="font-mono-tech text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FAF8F4] dark:bg-[#171B19] border border-[#E6E2DA] dark:border-[#343D37] text-[#4A6B5D] dark:text-[#88A995]">
                     01
                   </span>
-                  <h3 className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460]">
+                  <h3 className="text-[11px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
                     Incident Classification &amp; Extracted Attributes
                   </h3>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                  <div className="rounded border border-[#E6E2DA] bg-[#FFFFFF] p-2.5">
-                    <span className="block text-[10px] uppercase tracking-wider text-[#5C6460] mb-1">
+                  <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#1B211E] p-2.5">
+                    <span className="block text-[10px] uppercase tracking-wider text-[#5C6460] dark:text-[#A6B0A9] mb-1">
                       Classification
                     </span>
-                    <span className="font-semibold text-[#1E2321]">
+                    <span className="font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                       {lastResult.response.extracted.incidentType}
                     </span>
                   </div>
 
-                  <div className="rounded border border-[#E6E2DA] bg-[#FFFFFF] p-2.5">
-                    <span className="block text-[10px] uppercase tracking-wider text-[#5C6460] mb-1">
+                  <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#1B211E] p-2.5">
+                    <span className="block text-[10px] uppercase tracking-wider text-[#5C6460] dark:text-[#A6B0A9] mb-1">
                       Urgency
                     </span>
                     <SeverityBadge urgency={lastResult.response.extracted.urgency} />
                   </div>
 
-                  <div className="rounded border border-[#E6E2DA] bg-[#FFFFFF] p-2.5">
-                    <span className="block text-[10px] uppercase tracking-wider text-[#5C6460] mb-1">
+                  <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#1B211E] p-2.5">
+                    <span className="block text-[10px] uppercase tracking-wider text-[#5C6460] dark:text-[#A6B0A9] mb-1">
                       People at Risk
                     </span>
-                    <span className="inline-flex items-center gap-1 font-mono-tech font-semibold text-[#1E2321]">
-                      <Users className="w-3.5 h-3.5 text-[#5B7A8C]" strokeWidth={1.65} />
+                    <span className="inline-flex items-center gap-1 font-mono-tech font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                      <Users
+                        className="w-3.5 h-3.5 text-[#5B7A8C] dark:text-[#91AFC0]"
+                        strokeWidth={1.65}
+                      />
                       {lastResult.response.extracted.peopleAtRisk}
                       {lastResult.response.extracted.vulnerableCount > 0 && (
-                        <span className="font-sans text-[10.5px] font-medium text-[#8F6114]">
+                        <span className="font-sans text-[10.5px] font-medium text-[#8F6114] dark:text-[#E6B96C]">
                           ({lastResult.response.extracted.vulnerableCount} vuln.)
                         </span>
                       )}
                     </span>
                   </div>
 
-                  <div className="rounded border border-[#E6E2DA] bg-[#FFFFFF] p-2.5">
-                    <span className="block text-[10px] uppercase tracking-wider text-[#5C6460] mb-1">
+                  <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#1B211E] p-2.5">
+                    <span className="block text-[10px] uppercase tracking-wider text-[#5C6460] dark:text-[#A6B0A9] mb-1">
                       Extracted Location
                     </span>
-                    <span className="font-medium text-[#1E2321] line-clamp-2">
+                    <span className="font-medium text-[#1E2321] dark:text-[#F0F1EC] line-clamp-2">
                       {lastResult.response.extracted.neighborhood
                         ? `${lastResult.response.extracted.neighborhood} — ${
                             lastResult.response.extracted.landmark || 'Ward level'
@@ -887,27 +1083,33 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
               {/* STAGE 2 & 3: Geospatial Verification + Duplicate / Contradiction Diff */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {/* Stage 2: Extracted Location Map Preview */}
-                <div className="rounded border border-[#E6E2DA] bg-[#FAF8F4] overflow-hidden flex flex-col">
-                  <div className="px-3 py-2 border-b border-[#E6E2DA] bg-[#FFFFFF] flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-[#1E2321] inline-flex items-center gap-1.5">
+                <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] overflow-hidden flex flex-col">
+                  <div className="px-3 py-2 border-b border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#1B211E] flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-[#1E2321] dark:text-[#F0F1EC] inline-flex items-center gap-1.5">
                       {lastResult.response.extracted.approxCoords ? (
-                        <MapPin className="w-3.5 h-3.5 text-[#4A6B5D]" strokeWidth={1.65} />
+                        <MapPin
+                          className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995]"
+                          strokeWidth={1.65}
+                        />
                       ) : (
-                        <MapPinOff className="w-3.5 h-3.5 text-[#8F6114]" strokeWidth={1.65} />
+                        <MapPinOff
+                          className="w-3.5 h-3.5 text-[#8F6114] dark:text-[#E6B96C]"
+                          strokeWidth={1.65}
+                        />
                       )}
                       02. Geospatial Anchor
                     </span>
-                    <span className="font-mono-tech text-[10.5px] text-[#5C6460]">
+                    <span className="font-mono-tech text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9]">
                       {lastResult.response.extracted.approxCoords
                         ? `${lastResult.response.extracted.approxCoords.lat.toFixed(4)}, ${lastResult.response.extracted.approxCoords.lng.toFixed(4)}`
                         : 'Pin Held Out'}
                     </span>
                   </div>
 
-                  {lastResult.response.extracted.approxCoords ? (
+                  {lastResult.response.extracted.approxCoords && previewPinIcon ? (
                     <div className="h-[155px] w-full relative">
                       <MapContainer
-                        key={`${lastResult.response.extracted.approxCoords.lat}-${lastResult.response.extracted.approxCoords.lng}`}
+                        key={`${lastResult.response.extracted.approxCoords.lat}-${lastResult.response.extracted.approxCoords.lng}-${resolvedTheme}`}
                         center={[
                           lastResult.response.extracted.approxCoords.lat,
                           lastResult.response.extracted.approxCoords.lng,
@@ -925,55 +1127,66 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                             lastResult.response.extracted.approxCoords.lat,
                             lastResult.response.extracted.approxCoords.lng,
                           ]}
-                          icon={createPreviewPin(lastResult.response.reliabilityScore)}
+                          icon={previewPinIcon}
                         />
                       </MapContainer>
                     </div>
                   ) : (
                     <div className="flex-1 p-4 flex flex-col items-center justify-center text-center min-h-[155px]">
-                      <MapPinOff className="w-5 h-5 text-[#8F6114] mb-1.5" strokeWidth={1.65} />
-                      <p className="text-xs font-semibold text-[#8F6114]">
+                      <MapPinOff
+                        className="w-5 h-5 text-[#8F6114] dark:text-[#E6B96C] mb-1.5"
+                        strokeWidth={1.65}
+                      />
+                      <p className="text-xs font-semibold text-[#8F6114] dark:text-[#E6B96C]">
                         Geospatial Guard Triggered
                       </p>
-                      <p className="text-[11px] text-[#5C6460] mt-1">
-                        No verifiable Hyderabad neighborhood or landmark extracted. Held in Verification Queue rather than guessing coordinates.
+                      <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] mt-1">
+                        No verifiable Hyderabad neighborhood, landmark, or coordinates provided. Held in Verification Queue rather than guessing coordinates.
                       </p>
                     </div>
                   )}
                 </div>
 
                 {/* Stage 3: Duplicate Matching, Contradictions & Missing Info */}
-                <div className="rounded border border-[#E6E2DA] bg-[#FFFFFF] p-3 flex flex-col justify-between gap-2.5">
+                <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#1B211E] p-3 flex flex-col justify-between gap-2.5">
                   <div>
-                    <span className="block text-[11px] font-semibold text-[#1E2321] mb-2">
+                    <span className="block text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC] mb-2">
                       03. Duplicate &amp; Contradiction Check
                     </span>
 
                     {lastResult.response.contradictionDetected ? (
-                      <div className="rounded border border-[#B85D43]/40 bg-[#F8ECE8] p-2.5 space-y-1.5">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#9A3F29]">
+                      <div className="rounded border border-[#B85D43]/40 dark:border-[#D17B62]/45 bg-[#F8ECE8] dark:bg-[#2E201C] p-2.5 space-y-1.5">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#9A3F29] dark:text-[#E59B85]">
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                           <span>Contradiction Flagged</span>
                         </div>
-                        <p className="text-[11px] text-[#9A3F29] leading-relaxed">
+                        <p className="text-[11px] text-[#9A3F29] dark:text-[#E59B85] leading-relaxed">
                           {lastResult.response.contradictionSummary}
                         </p>
                         {lastResult.matchedPriorClaim && (
                           <div className="grid grid-cols-1 gap-1 pt-1">
-                            <div className="rounded bg-[#FFFFFF] border border-[#B85D43]/25 px-2 py-1 text-[10.5px]">
-                              <span className="font-semibold text-[#5C6460]">Prior Claim: </span>
-                              <span className="text-[#1E2321]">{lastResult.matchedPriorClaim}</span>
+                            <div className="rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#B85D43]/25 dark:border-[#D17B62]/35 px-2 py-1 text-[10.5px]">
+                              <span className="font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
+                                Prior Claim:{' '}
+                              </span>
+                              <span className="text-[#1E2321] dark:text-[#F0F1EC]">
+                                {lastResult.matchedPriorClaim}
+                              </span>
                             </div>
-                            <div className="rounded bg-[#FFFFFF] border border-[#B85D43]/25 px-2 py-1 text-[10.5px]">
-                              <span className="font-semibold text-[#9A3F29]">Incoming Claim: </span>
-                              <span className="text-[#1E2321]">{lastResult.submittedText}</span>
+                            <div className="rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#B85D43]/25 dark:border-[#D17B62]/35 px-2 py-1 text-[10.5px]">
+                              <span className="font-semibold text-[#9A3F29] dark:text-[#E59B85]">
+                                Incoming Claim:{' '}
+                              </span>
+                              <span className="text-[#1E2321] dark:text-[#F0F1EC]">
+                                {lastResult.submittedText}
+                              </span>
                             </div>
                           </div>
                         )}
                       </div>
                     ) : (
-                      <div className="rounded border border-[#4A6B5D]/25 bg-[#E8F1EC]/60 p-2.5">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#2F5A45]">
+                      <div className="rounded border border-[#4A6B5D]/25 dark:border-[#88A995]/35 bg-[#E8F1EC]/60 dark:bg-[#1F2D26] p-2.5">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#2F5A45] dark:text-[#9CC0AA]">
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                           <span>
                             {lastResult.response.action === 'MERGED_INTO_CLUSTER'
@@ -983,7 +1196,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                                 : 'No Conflicting Claims'}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#5C6460] mt-1">
+                        <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] mt-1">
                           {lastResult.response.suggestedClusterTitle}
                         </p>
                       </div>
@@ -991,17 +1204,20 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                   </div>
 
                   {/* Missing Info Sub-section */}
-                  <div className="rounded border border-[#E6E2DA] bg-[#FAF8F4] p-2.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1E2321] mb-1">
-                      <HelpCircle className="w-3.5 h-3.5 text-[#C18A32]" strokeWidth={1.65} />
+                  <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] p-2.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC] mb-1">
+                      <HelpCircle
+                        className="w-3.5 h-3.5 text-[#C18A32] dark:text-[#D6A146]"
+                        strokeWidth={1.65}
+                      />
                       <span>Missing Information</span>
                     </div>
                     {lastResult.response.extracted.missingInfo.length === 0 ? (
-                      <p className="text-[11px] text-[#2F5A45]">
+                      <p className="text-[11px] text-[#2F5A45] dark:text-[#9CC0AA]">
                         All critical triage fields present.
                       </p>
                     ) : (
-                      <ul className="space-y-0.5 text-[11px] text-[#8F6114]">
+                      <ul className="space-y-0.5 text-[11px] text-[#8F6114] dark:text-[#E6B96C]">
                         {lastResult.response.extracted.missingInfo.map((info, i) => (
                           <li key={i}>• {info}</li>
                         ))}
@@ -1012,21 +1228,21 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
               </div>
 
               {/* STAGE 4: Reliability Breakdown & Plain-English Reasoning */}
-              <div className="rounded border border-[#E6E2DA] bg-[#FFFFFF] p-3.5 space-y-3">
+              <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#1B211E] p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-[#1E2321]">
+                  <span className="text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                     04. Reliability Score Breakdown &amp; Reasoning
                   </span>
                   <div className="flex items-center gap-1.5 font-mono-tech text-xs">
-                    <span className="font-semibold text-[#1E2321]">
+                    <span className="font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                       {lastResult.response.reliabilityScore}/100
                     </span>
                     {lastResult.response.reliabilityDelta !== 0 && (
                       <span
                         className={
                           lastResult.response.reliabilityDelta > 0
-                            ? 'text-[#2F5A45] font-semibold'
-                            : 'text-[#B85D43] font-semibold'
+                            ? 'text-[#2F5A45] dark:text-[#88A995] font-semibold'
+                            : 'text-[#B85D43] dark:text-[#D17B62] font-semibold'
                         }
                       >
                         ({lastResult.response.reliabilityDelta > 0 ? '+' : ''}
@@ -1049,19 +1265,27 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                         layout="vertical"
                         margin={{ top: 2, right: 10, left: 2, bottom: 0 }}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E6E2DA" horizontal={false} />
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke={isDark ? '#343D37' : '#E6E2DA'}
+                          horizontal={false}
+                        />
                         <XAxis
                           type="number"
                           domain={[0, 35]}
-                          tick={{ fontSize: 10, fill: '#5C6460', fontFamily: 'JetBrains Mono' }}
-                          axisLine={{ stroke: '#E6E2DA' }}
+                          tick={{
+                            fontSize: 10,
+                            fill: isDark ? '#A6B0A9' : '#5C6460',
+                            fontFamily: 'JetBrains Mono',
+                          }}
+                          axisLine={{ stroke: isDark ? '#343D37' : '#E6E2DA' }}
                           tickLine={false}
                         />
                         <YAxis
                           type="category"
                           dataKey="factor"
                           width={76}
-                          tick={{ fontSize: 10, fill: '#1E2321' }}
+                          tick={{ fontSize: 10, fill: isDark ? '#F0F1EC' : '#1E2321' }}
                           axisLine={false}
                           tickLine={false}
                         />
@@ -1071,11 +1295,13 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                             'Score',
                           ]}
                           contentStyle={{
-                            backgroundColor: '#FFFFFF',
-                            border: '1px solid #E6E2DA',
+                            backgroundColor: isDark ? '#222925' : '#FFFFFF',
+                            border: `1px solid ${isDark ? '#343D37' : '#E6E2DA'}`,
                             borderRadius: '6px',
                             fontSize: '11px',
+                            color: isDark ? '#F0F1EC' : '#1E2321',
                           }}
+                          itemStyle={{ color: isDark ? '#F0F1EC' : '#1E2321' }}
                         />
                         <Bar dataKey="score" radius={[0, 3, 3, 0]}>
                           {breakdownChartData.map((item) => (
@@ -1087,35 +1313,39 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded border border-[#E6E2DA] bg-[#FAF8F4] p-2.5 text-[11.5px] text-[#5C6460] space-y-1">
+                <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] p-2.5 text-[11.5px] text-[#5C6460] dark:text-[#A6B0A9] space-y-1">
                   <p>
-                    <span className="font-semibold text-[#1E2321]">AI Reasoning: </span>
+                    <span className="font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                      AI Reasoning:{' '}
+                    </span>
                     {lastResult.response.reasoning}
                   </p>
                   <p>
-                    <span className="font-semibold text-[#1E2321]">Priority Note: </span>
+                    <span className="font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                      Priority Note:{' '}
+                    </span>
                     {lastResult.response.whyFirst}
                   </p>
                 </div>
               </div>
 
               {showRawJson && (
-                <pre className="rounded border border-[#E6E2DA] bg-[#FAF8F4] p-3 text-[11px] font-mono-tech text-[#1E2321] overflow-x-auto max-h-48">
+                <pre className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] p-3 text-[11px] font-mono-tech text-[#1E2321] dark:text-[#F0F1EC] overflow-x-auto max-h-48">
                   {JSON.stringify(lastResult.response, null, 2)}
                 </pre>
               )}
 
               {/* Footer Cross-Navigation */}
-              <div className="pt-2 border-t border-[#E6E2DA] flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-[#5C6460]">
-                  State synced to Command Centre &amp; Dispatch Queue.
+              <div className="pt-2 border-t border-[#E6E2DA] dark:border-[#343D37] flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
+                  Persisted locally &amp; synced to Command Centre and Dispatch Queue.
                 </span>
                 <div className="flex items-center gap-2">
                   {lastResult.targetId && onGoToDispatch && (
                     <button
                       type="button"
                       onClick={() => onGoToDispatch(lastResult.targetId!)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#FAF8F4] text-[#1E2321] text-xs font-medium cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] text-[#1E2321] dark:text-[#F0F1EC] text-xs font-medium cursor-pointer"
                     >
                       <span>Open in Dispatch</span>
                     </button>
@@ -1123,7 +1353,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenClusterOnMap(lastResult.targetId)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-[#4A6B5D] hover:bg-[#3B564A] text-[#FFFFFF] text-xs font-medium transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-[#4A6B5D] hover:bg-[#3B564A] dark:bg-[#88A995] dark:hover:bg-[#769783] dark:text-[#141916] text-[#FFFFFF] text-xs font-medium transition-colors cursor-pointer"
                   >
                     <span>Inspect on Command Centre</span>
                     <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.65} />

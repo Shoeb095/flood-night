@@ -130,30 +130,31 @@ function clamp(val: number, min: number, max: number): number {
 
 function buildSystemInstruction(): string {
   return `You are the Flood Night Civic Crisis Triage AI for Hyderabad/Secunderabad midnight urban flooding.
-Your job is to structure messy citizen reports from WhatsApp, Phone Calls, Social Media, or Helplines into strict JSON.
+Your job is to structure messy citizen reports from WhatsApp, Phone Calls, Social Media, Helplines, or the Citizen Web Portal into strict JSON.
 
 STRICT RULES:
-1. NEVER hallucinate or guess a map location. If the report lacks a specific Hyderabad neighborhood, road, bridge, junction, or identifiable landmark (for example, generic phrases like "near green gate", "behind temple", "our lane"), set:
+1. NEVER hallucinate or guess a map location. If the report lacks both submittedCoords AND a specific Hyderabad neighborhood, road, bridge, junction, or identifiable landmark (for example, generic phrases like "near green gate", "behind temple", "our lane"), set:
    - action = "ROUTED_TO_NEEDS_VERIFICATION"
    - targetClusterId = null
    - extracted.approxCoords = null
    - extracted.landmark = null (or the vague phrase)
    - extracted.missingInfo = list of missing geographic/callback details
-2. CLUSTER MATCHING: Compare against existingClusters. If the report clearly refers to the same area/landmark (e.g., Uppal Bridge, Tarnaka Lane 4, Nacharam IDA/nala, Habsiguda substation, LB Nagar underpass, Ghatkesar feeder road), set:
+2. SUBMITTED COORDINATES: If incomingReport.submittedCoords is provided, preserve those exact WGS84 coordinates (unless merging into an existing nearby cluster) and do NOT route to NEEDS_VERIFICATION for missing location.
+3. CLUSTER MATCHING: Compare against existingClusters. If the report clearly refers to the same area/landmark or coordinates within ~1.2 km (e.g., Uppal Bridge, Tarnaka Lane 4, Nacharam IDA/nala, Habsiguda substation, LB Nagar underpass, Ghatkesar feeder road), set:
    - action = "MERGED_INTO_CLUSTER"
    - targetClusterId = that cluster's exact ID.
-3. NEW CLUSTER: Only if a distinct, verifiable Hyderabad/Secunderabad/Uppal/Ghatkesar location is named that does NOT match any existing cluster, set:
+4. NEW CLUSTER: Only if a distinct, verifiable Hyderabad/Secunderabad/Uppal/Ghatkesar location or submittedCoords is provided that does NOT match any existing cluster, set:
    - action = "CREATED_NEW_CLUSTER"
    - targetClusterId = null
-   - Provide realistic Hyderabad WGS84 coordinates in extracted.approxCoords.
-4. CONTRADICTION DETECTION: If merging into an existing cluster and the new report contradicts existing reports (e.g., "road clear / passable / dry / no flooding" vs existing reports of "waist-deep water / submerged / trapped"), set:
+   - Provide realistic Hyderabad WGS84 coordinates (or submittedCoords) in extracted.approxCoords.
+5. CONTRADICTION DETECTION: If merging into an existing cluster and the new report contradicts existing reports (e.g., "road clear / passable / dry / no flooding" vs existing reports of "waist-deep water / submerged / trapped"), set:
    - contradictionDetected = true
    - contradictionSummary = concise comparison quoting both claims
    - Penalize reliabilityBreakdown.consistency (0-6) and lower reliabilityScore significantly (e.g., -20 to -30 delta).
-5. RELIABILITY SCORING (0-100):
+6. RELIABILITY SCORING (0-100):
    - corroboration (0-35) + specificity (0-30) + consistency (0-20) + recency (0-15) MUST sum to reliabilityScore.
    - Merging a consistent corroborating report increases reliabilityScore (+4 to +12 delta).
-6. Keep reasoning and whyFirst crisp, factual, plain English for municipal rescue officers. Never recommend auto-dispatch.`;
+7. Keep reasoning and whyFirst crisp, factual, plain English for municipal rescue officers. Never recommend auto-dispatch.`;
 }
 
 export async function triageReportWithGemini(
@@ -175,6 +176,7 @@ export async function triageReportWithGemini(
           text: payload.text,
           reporterLabel: payload.reporterLabel || 'Citizen Report',
           locationHint: payload.locationHint || null,
+          submittedCoords: payload.submittedCoords || null,
           hasEvidenceImage: Boolean(payload.hasEvidenceImage),
         },
         existingClusters: payload.existingClusters,
@@ -215,13 +217,27 @@ export async function triageReportWithGemini(
       100
     );
 
+    const resolvedCoords = parsed.extracted?.approxCoords ?? payload.submittedCoords ?? null;
+    const resolvedAction =
+      parsed.action === 'ROUTED_TO_NEEDS_VERIFICATION' && payload.submittedCoords
+        ? 'CREATED_NEW_CLUSTER'
+        : parsed.action;
+
     return {
       ...parsed,
+      action: resolvedAction,
       source: 'gemini-2.5-flash',
       reliabilityScore: summedScore,
       reliabilityBreakdown: breakdown,
       extracted: {
         ...parsed.extracted,
+        approxCoords: resolvedCoords,
+        landmark:
+          parsed.extracted?.landmark ??
+          (payload.submittedCoords ? payload.locationHint || 'Citizen Web Portal Pin' : null),
+        neighborhood:
+          parsed.extracted?.neighborhood ??
+          (payload.submittedCoords ? payload.locationHint || 'Hyderabad' : null),
         peopleAtRisk: Math.max(0, parsed.extracted?.peopleAtRisk ?? 0),
         vulnerableCount: Math.max(0, parsed.extracted?.vulnerableCount ?? 0),
         missingInfo: Array.isArray(parsed.extracted?.missingInfo)
@@ -360,8 +376,10 @@ function runDeterministicFallback(
     loc.keywords.some((kw) => lower.includes(kw))
   );
 
-  // Check if report lacks identifiable location -> Route to Needs Verification
-  if (!matchedLocation) {
+  const hasSubmittedCoords = Boolean(payload.submittedCoords);
+
+  // Check if report lacks both identifiable landmark and user-submitted coordinates -> Route to Needs Verification
+  if (!matchedLocation && !hasSubmittedCoords) {
     return {
       source: 'deterministic-fallback',
       fallbackReason,
@@ -394,14 +412,36 @@ function runDeterministicFallback(
     };
   }
 
-  // Try matching existing cluster in same neighborhood
-  const matchedCluster: ClusterSummaryForAI | undefined = clusters.find(
-    (c) =>
-      c.neighborhood.toLowerCase() === matchedLocation.neighborhood.toLowerCase() ||
-      matchedLocation.keywords.some(
-        (kw) => c.title.toLowerCase().includes(kw) || c.landmark.toLowerCase().includes(kw)
-      )
-  );
+  const effectiveLocation = matchedLocation ?? {
+    keywords: [],
+    neighborhood: payload.locationHint?.trim() || 'Hyderabad Sector',
+    landmark:
+      payload.locationHint?.trim() ||
+      (payload.channel === 'Citizen Web Portal'
+        ? 'Citizen Web Portal Coordinate Pin'
+        : 'Reported GPS Coordinate Pin'),
+    lat: payload.submittedCoords!.lat,
+    lng: payload.submittedCoords!.lng,
+  };
+
+  // Try matching existing cluster by neighborhood/keywords OR coordinate proximity (~1.2 km)
+  const matchedCluster: ClusterSummaryForAI | undefined = clusters.find((c) => {
+    if (matchedLocation) {
+      const textMatch =
+        c.neighborhood.toLowerCase() === matchedLocation.neighborhood.toLowerCase() ||
+        matchedLocation.keywords.some(
+          (kw) => c.title.toLowerCase().includes(kw) || c.landmark.toLowerCase().includes(kw)
+        );
+      if (textMatch) return true;
+    }
+    if (payload.submittedCoords) {
+      const dLat = c.coords.lat - payload.submittedCoords.lat;
+      const dLng = c.coords.lng - payload.submittedCoords.lng;
+      const approxDistDeg = Math.hypot(dLat, dLng);
+      return approxDistDeg <= 0.011; // ~1.2 km radius
+    }
+    return false;
+  });
 
   const claimsPassableOrClear =
     /road is clear|clear and passable|passable|dry|no flooding|water receded|traffic moving smoothly|no waterlogging/i.test(
@@ -437,8 +477,8 @@ function runDeterministicFallback(
           incidentType: matchedCluster.incidentType,
           peopleAtRisk: 0,
           vulnerableCount: 0,
-          landmark: matchedLocation.landmark,
-          neighborhood: matchedLocation.neighborhood,
+          landmark: effectiveLocation.landmark,
+          neighborhood: effectiveLocation.neighborhood,
           approxCoords: matchedCluster.coords,
           urgency: 'Moderate',
           missingInfo: ['Ground verification to resolve conflicting road status'],
@@ -448,8 +488,8 @@ function runDeterministicFallback(
         reliabilityScore: newScore,
         reliabilityDelta: delta,
         reliabilityBreakdown: breakdown,
-        reasoning: `Matched to ${matchedCluster.id} (${matchedLocation.neighborhood}), but new report asserts road passability/clear conditions against prior severe waterlogging claims. Flagged Contradiction and lowered Reliability Score.`,
-        whyFirst: `Contradiction flagged in ${matchedLocation.neighborhood}; dispatch officer should verify field depth before committing a boat.`,
+        reasoning: `Matched to ${matchedCluster.id} (${effectiveLocation.neighborhood}), but new report asserts road passability/clear conditions against prior severe waterlogging claims. Flagged Contradiction and lowered Reliability Score.`,
+        whyFirst: `Contradiction flagged in ${effectiveLocation.neighborhood}; dispatch officer should verify field depth before committing a boat.`,
       };
     }
 
@@ -477,8 +517,8 @@ function runDeterministicFallback(
         incidentType,
         peopleAtRisk,
         vulnerableCount,
-        landmark: matchedLocation.landmark,
-        neighborhood: matchedLocation.neighborhood,
+        landmark: effectiveLocation.landmark,
+        neighborhood: effectiveLocation.neighborhood,
         approxCoords: matchedCluster.coords,
         urgency,
         missingInfo: [],
@@ -489,14 +529,18 @@ function runDeterministicFallback(
       reliabilityDelta: delta,
       reliabilityBreakdown: breakdown,
       reasoning: `Corroborates existing cluster ${matchedCluster.id} (${matchedCluster.title}) via ${payload.channel}. Merged duplicate to prevent double-counting while boosting Reliability Score by +${delta}.`,
-      whyFirst: `Multi-channel corroboration in ${matchedLocation.neighborhood} raises confidence to ${newScore}/100 with ${matchedCluster.peopleAtRisk + peopleAtRisk} total at-risk count.`,
+      whyFirst: `Multi-channel corroboration in ${effectiveLocation.neighborhood} raises confidence to ${newScore}/100 with ${matchedCluster.peopleAtRisk + peopleAtRisk} total at-risk count.`,
     };
   }
 
-  // Otherwise create new cluster
+  // Otherwise create new cluster (using submittedCoords if supplied, else matchedLocation coords)
+  const finalCoords = payload.submittedCoords ?? {
+    lat: effectiveLocation.lat,
+    lng: effectiveLocation.lng,
+  };
   const breakdown: ReliabilityBreakdown = {
     corroboration: 18,
-    specificity: payload.hasEvidenceImage ? 27 : 24,
+    specificity: payload.hasEvidenceImage ? 28 : hasSubmittedCoords ? 26 : 24,
     consistency: 17,
     recency: 14,
   };
@@ -507,14 +551,17 @@ function runDeterministicFallback(
     fallbackReason,
     action: 'CREATED_NEW_CLUSTER',
     targetClusterId: null,
-    suggestedClusterTitle: `${matchedLocation.neighborhood} — ${matchedLocation.landmark}`,
+    suggestedClusterTitle:
+      effectiveLocation.neighborhood === effectiveLocation.landmark
+        ? effectiveLocation.landmark
+        : `${effectiveLocation.neighborhood} — ${effectiveLocation.landmark}`,
     extracted: {
       incidentType,
       peopleAtRisk,
       vulnerableCount,
-      landmark: matchedLocation.landmark,
-      neighborhood: matchedLocation.neighborhood,
-      approxCoords: { lat: matchedLocation.lat, lng: matchedLocation.lng },
+      landmark: effectiveLocation.landmark,
+      neighborhood: effectiveLocation.neighborhood,
+      approxCoords: finalCoords,
       urgency,
       missingInfo: ['Secondary channel corroboration'],
     },
@@ -523,7 +570,7 @@ function runDeterministicFallback(
     reliabilityScore: score,
     reliabilityDelta: 0,
     reliabilityBreakdown: breakdown,
-    reasoning: `Extracted verifiable landmark "${matchedLocation.landmark}" in ${matchedLocation.neighborhood} with no matching active cluster. Created new geolocated incident cluster.`,
-    whyFirst: `New verified ${urgency.toLowerCase()} report in ${matchedLocation.neighborhood} affecting ~${peopleAtRisk} people.`,
+    reasoning: `Extracted verifiable ${hasSubmittedCoords ? 'coordinates and ' : ''}landmark "${effectiveLocation.landmark}" via ${payload.channel} with no matching active cluster. Created new geolocated incident cluster.`,
+    whyFirst: `New verified ${urgency.toLowerCase()} report via ${payload.channel} in ${effectiveLocation.neighborhood} affecting ~${peopleAtRisk} people.`,
   };
 }

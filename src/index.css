@@ -8,15 +8,52 @@
     --bg-canvas: #FAF8F4;
     --surface-panel: #FFFFFF;
     --surface-subtle: #F4F1EA;
+    --surface-soft: #FAF8F4;
     --border-hairline: #E6E2DA;
+    --border-strong: #D3CEC3;
     --accent-primary: #4A6B5D;
     --accent-primary-hover: #3B564A;
+    --accent-primary-ink: #FFFFFF;
+    --accent-primary-text: #2F5A45;
+    --accent-primary-bg: #E8F1EC;
     --accent-secondary: #5B7A8C;
+    --accent-secondary-text: #3B5A6E;
+    --accent-secondary-bg: #EBF0F4;
     --accent-critical: #B85D43;
+    --accent-critical-text: #9A3F29;
+    --accent-critical-bg: #F8ECE8;
     --accent-warning: #C18A32;
+    --accent-warning-text: #8F6114;
+    --accent-warning-bg: #FEF5E4;
     --text-primary: #1E2321;
     --text-secondary: #5C6460;
     --text-muted: #848B87;
+  }
+
+  html.dark {
+    --bg-canvas: #171B19;
+    --surface-panel: #222925;
+    --surface-subtle: #1C221F;
+    --surface-soft: #1B211E;
+    --border-hairline: #343D37;
+    --border-strong: #46534A;
+    --accent-primary: #88A995;
+    --accent-primary-hover: #769783;
+    --accent-primary-ink: #141916;
+    --accent-primary-text: #9CC0AA;
+    --accent-primary-bg: #1F2D26;
+    --accent-secondary: #91AFC0;
+    --accent-secondary-text: #A5C2D2;
+    --accent-secondary-bg: #1E2930;
+    --accent-critical: #D17B62;
+    --accent-critical-text: #E59B85;
+    --accent-critical-bg: #2E201C;
+    --accent-warning: #D6A146;
+    --accent-warning-text: #E6B96C;
+    --accent-warning-bg: #2B2417;
+    --text-primary: #F0F1EC;
+    --text-secondary: #A6B0A9;
+    --text-muted: #7C8780;
   }
 
   html {
@@ -25,8 +62,8 @@
 
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #FAF8F4;
-    color: #1E2321;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     margin: 0;
     overflow-x: clip;
   }
@@ -86,10 +123,22 @@
   background: #B8B2A5;
 }
 
-/* Leaflet editorial integration matching #FAF8F4 / #E6E2DA */
+html.dark .civic-scroll::-webkit-scrollbar-thumb {
+  background: #3B4640;
+}
+
+html.dark .civic-scroll::-webkit-scrollbar-thumb:hover {
+  background: #4E5C54;
+}
+
+/* Leaflet editorial integration matching Light (#FAF8F4) & Dark (#171B19) */
 .leaflet-container {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   background-color: #F2EFE8 !important;
+}
+
+html.dark .leaflet-container {
+  background-color: #191E1C !important;
 }
 
 .leaflet-control-attribution {
@@ -103,9 +152,20 @@
   padding: 2px 6px !important;
 }
 
+html.dark .leaflet-control-attribution {
+  background: rgba(34, 41, 37, 0.92) !important;
+  color: #A6B0A9 !important;
+  border-top: 1px solid #343D37;
+  border-left: 1px solid #343D37;
+}
+
 .leaflet-control-attribution a {
   color: #4A6B5D !important;
   text-decoration: none;
+}
+
+html.dark .leaflet-control-attribution a {
+  color: #88A995 !important;
 }
 
 .leaflet-control-attribution a:hover {
@@ -113,10 +173,11 @@
 }
 
 .leaflet-popup-content-wrapper {
-  background: #FFFFFF !important;
-  border: 1px solid #E6E2DA !important;
+  background: var(--surface-panel) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-hairline) !important;
   border-radius: 6px !important;
-  box-shadow: 0 4px 14px rgba(30, 35, 33, 0.08) !important;
+  box-shadow: 0 4px 14px rgba(15, 20, 18, 0.16) !important;
   padding: 0 !important;
 }
 
@@ -125,15 +186,19 @@
 }
 
 .leaflet-popup-tip {
-  background: #FFFFFF !important;
-  border: 1px solid #E6E2DA !important;
+  background: var(--surface-panel) !important;
+  border: 1px solid var(--border-hairline) !important;
   box-shadow: none !important;
 }
 
 .leaflet-popup-close-button {
-  color: #5C6460 !important;
+  color: var(--text-secondary) !important;
   top: 6px !important;
   right: 6px !important;
+}
+
+.leaflet-popup-close-button:hover {
+  color: var(--text-primary) !important;
 }
 
 .flood-pin-icon {
@@ -156,6 +221,23 @@
 
 .topo-editorial-tiles {
   filter: saturate(68%) sepia(10%) brightness(101%) contrast(95%);
+}
+
+/* Calibrated dark-mode map basemap filters: keep roads/water/labels crisp & legible without neon glare */
+html.dark .civic-canvas-tiles {
+  filter: invert(90%) hue-rotate(180deg) brightness(94%) contrast(92%) saturate(75%);
+}
+
+html.dark .civic-reference-tiles {
+  filter: invert(93%) hue-rotate(180deg) brightness(102%) contrast(106%) opacity(0.92);
+}
+
+html.dark .osm-editorial-tiles {
+  filter: invert(91%) hue-rotate(180deg) grayscale(30%) brightness(92%) contrast(94%);
+}
+
+html.dark .topo-editorial-tiles {
+  filter: invert(90%) hue-rotate(180deg) saturate(65%) brightness(92%) contrast(93%);
 }
 
 @media (prefers-reduced-motion: reduce) {

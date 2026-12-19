@@ -27,6 +27,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useFlood } from '../context/FloodContext';
+import { useTheme } from '../context/ThemeContext';
 import type { DecisionLogEntry, IncidentCluster } from '../types/flood';
 import { buildDispatchRecommendations } from '../utils/triageLogic';
 import { SeverityBadge } from './SeverityBadge';
@@ -55,6 +56,8 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
     reassignUnit,
     requestVerification,
   } = useFlood();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
 
   const [boardFilter, setBoardFilter] = useState<BoardFilter>('ALL');
   const [sortBy, setSortBy] = useState<SortField>('priorityScore');
@@ -102,7 +105,6 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
     });
   }, [clusters, sortBy, sortAsc]);
 
-  // Fleet metrics
   const totalBoats = units.filter((u) => u.type === 'Inflatable Boat').length;
   const availableBoats = availableUnits.filter((u) => u.type === 'Inflatable Boat').length;
   const totalMed = units.filter((u) => u.type === 'Medical / Evac Team').length;
@@ -124,7 +126,6 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
     (units.filter((u) => u.status === 'Dispatched').length / Math.max(1, units.length)) * 100
   );
 
-  // Filtered assets for Visual Allocation Board
   const boardUnits = useMemo(() => {
     return units.filter((unit) => {
       const isApproved = unit.status === 'Dispatched';
@@ -260,79 +261,85 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
       {/* Compact Fleet & Dispatch Readiness Strip */}
       <section
         aria-label="Fleet Readiness Summary"
-        className="bg-[#FFFFFF] border border-[#E6E2DA] rounded-md overflow-hidden"
+        className="bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md overflow-hidden"
       >
-        <div className="px-4 py-3 border-b border-[#E6E2DA] bg-[#FAF8F4]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="px-4 py-3 border-b border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4]/70 dark:bg-[#1B211E] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-display text-[15px] font-semibold text-[#1E2321]">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-[15px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                 Dispatch Intelligence &amp; Resource Allocation
               </h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#5B7A8C]/35 bg-[#EBF0F4] text-[#3B5A6E] text-[10.5px] font-medium">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#5B7A8C]/35 dark:border-[#91AFC0]/40 bg-[#EBF0F4] dark:bg-[#1E2930] text-[#3B5A6E] dark:text-[#A5C2D2] text-[10.5px] font-medium">
                 <ShieldCheck className="w-3 h-3" strokeWidth={1.75} />
                 Explicit Officer Approval Required
               </span>
             </div>
-            <p className="text-xs text-[#5C6460] mt-0.5">
+            <p className="text-xs text-[#5C6460] dark:text-[#A6B0A9] mt-0.5">
               Multi-neighborhood allocation planner balancing inflatable boats and medical/evac teams across verified wards.
             </p>
           </div>
-          <span className="font-mono-tech text-[11px] px-2.5 py-1 rounded border border-[#E6E2DA] bg-[#FFFFFF] text-[#1E2321] self-start sm:self-auto">
+          <span className="font-mono-tech text-[11px] px-2.5 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] text-[#1E2321] dark:text-[#F0F1EC] self-start sm:self-auto">
             Fleet Utilization: {utilizationPct}%
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-[#E6E2DA]">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-[#E6E2DA] dark:divide-[#343D37]">
           <div className="px-3.5 py-2.5">
-            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460]">
+            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460] dark:text-[#A6B0A9]">
               Available Boats
             </span>
-            <span className="font-mono-tech text-base font-semibold text-[#3B5A6E]">
+            <span className="font-mono-tech text-base font-semibold text-[#3B5A6E] dark:text-[#91AFC0]">
               {availableBoats}
-              <span className="text-xs font-normal text-[#848B87]">/{totalBoats}</span>
+              <span className="text-xs font-normal text-[#848B87] dark:text-[#7C8780]">
+                /{totalBoats}
+              </span>
             </span>
           </div>
 
           <div className="px-3.5 py-2.5">
-            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460]">
+            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460] dark:text-[#A6B0A9]">
               Available Teams
             </span>
-            <span className="font-mono-tech text-base font-semibold text-[#2F5A45]">
+            <span className="font-mono-tech text-base font-semibold text-[#2F5A45] dark:text-[#88A995]">
               {availableUnits.length}
-              <span className="text-xs font-normal text-[#848B87]">/{units.length}</span>
+              <span className="text-xs font-normal text-[#848B87] dark:text-[#7C8780]">
+                /{units.length}
+              </span>
             </span>
           </div>
 
           <div className="px-3.5 py-2.5">
-            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460]">
+            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460] dark:text-[#A6B0A9]">
               Medical Units Ready
             </span>
-            <span className="font-mono-tech text-base font-semibold text-[#4A6B5D]">
+            <span className="font-mono-tech text-base font-semibold text-[#4A6B5D] dark:text-[#88A995]">
               {availableMed}
-              <span className="text-xs font-normal text-[#848B87]">/{totalMed}</span>
+              <span className="text-xs font-normal text-[#848B87] dark:text-[#7C8780]">
+                /{totalMed}
+              </span>
             </span>
           </div>
 
           <div className="px-3.5 py-2.5">
-            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460]">
+            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460] dark:text-[#A6B0A9]">
               Recommended
             </span>
-            <span className="font-mono-tech text-base font-semibold text-[#8F6114]">
+            <span className="font-mono-tech text-base font-semibold text-[#8F6114] dark:text-[#E6B96C]">
               {recommendations.length}
-              <span className="text-[10.5px] font-sans font-normal text-[#5C6460] ml-1">
+              <span className="text-[10.5px] font-sans font-normal text-[#5C6460] dark:text-[#A6B0A9] ml-1">
                 queued
               </span>
             </span>
           </div>
 
           <div className="px-3.5 py-2.5">
-            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460]">
+            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460] dark:text-[#A6B0A9]">
               Approved Active
             </span>
-            <span className="font-mono-tech text-base font-semibold text-[#1E2321]">
+            <span className="font-mono-tech text-base font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
               {approvedDispatchesCount}
               {stagingUnitsCount > 0 && (
-                <span className="text-[10.5px] font-sans font-normal text-[#5C6460] ml-1">
+                <span className="text-[10.5px] font-sans font-normal text-[#5C6460] dark:text-[#A6B0A9] ml-1">
                   (+{stagingUnitsCount} camp)
                 </span>
               )}
@@ -340,12 +347,12 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
           </div>
 
           <div className="px-3.5 py-2.5">
-            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460]">
+            <span className="block text-[10px] uppercase tracking-wider font-medium text-[#5C6460] dark:text-[#A6B0A9]">
               Unassigned Standby
             </span>
-            <span className="font-mono-tech text-base font-semibold text-[#5C6460]">
+            <span className="font-mono-tech text-base font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
               {unassignedStandbyCount}
-              <span className="text-[10.5px] font-sans font-normal text-[#848B87] ml-1">
+              <span className="text-[10.5px] font-sans font-normal text-[#848B87] dark:text-[#7C8780] ml-1">
                 reserve
               </span>
             </span>
@@ -356,7 +363,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
       {actionFeedback && (
         <div
           role="status"
-          className="rounded border border-[#4A6B5D]/35 bg-[#E8F1EC] px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-[#2F5A45]"
+          className="rounded border border-[#4A6B5D]/35 dark:border-[#88A995]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-[#2F5A45] dark:text-[#9CC0AA]"
         >
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
@@ -376,14 +383,14 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <section
           aria-label="Visual Resource Allocation Board"
-          className="lg:col-span-8 bg-[#FFFFFF] border border-[#E6E2DA] rounded-md p-4 flex flex-col"
+          className="lg:col-span-8 bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md p-4 flex flex-col"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
             <div>
-              <h2 className="font-display text-sm font-semibold text-[#1E2321]">
+              <h2 className="font-display text-sm font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                 Visual Resource Allocation Board
               </h2>
-              <p className="text-[11.5px] text-[#5C6460]">
+              <p className="text-[11.5px] text-[#5C6460] dark:text-[#A6B0A9]">
                 Asset-to-destination mapping with incident priority, spread role, and direct assignment controls.
               </p>
             </div>
@@ -405,8 +412,8 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                   onClick={() => setBoardFilter(tab.id)}
                   className={`px-2 py-1 rounded text-[10.5px] font-medium border transition-colors cursor-pointer ${
                     boardFilter === tab.id
-                      ? 'bg-[#1E2321] border-[#1E2321] text-[#FFFFFF]'
-                      : 'bg-[#FAF8F4] border-[#E6E2DA] text-[#5C6460] hover:text-[#1E2321]'
+                      ? 'bg-[#1E2321] border-[#1E2321] text-[#FFFFFF] dark:bg-[#F0F1EC] dark:border-[#F0F1EC] dark:text-[#171B19]'
+                      : 'bg-[#FAF8F4] dark:bg-[#171B19] border-[#E6E2DA] dark:border-[#343D37] text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
                   }`}
                 >
                   {tab.label}
@@ -416,14 +423,14 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
           </div>
 
           {boardUnits.length === 0 ? (
-            <div className="flex-1 rounded border border-[#E6E2DA] bg-[#FAF8F4] p-6 text-center flex flex-col items-center justify-center">
-              <p className="text-xs font-medium text-[#1E2321]">
+            <div className="flex-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] p-6 text-center flex flex-col items-center justify-center">
+              <p className="text-xs font-medium text-[#1E2321] dark:text-[#F0F1EC]">
                 No rescue units match this filter
               </p>
               <button
                 type="button"
                 onClick={() => setBoardFilter('ALL')}
-                className="mt-2 px-2.5 py-1 rounded border border-[#E6E2DA] bg-[#FFFFFF] text-[11px] font-medium text-[#1E2321] cursor-pointer"
+                className="mt-2 px-2.5 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] text-[11px] font-medium text-[#1E2321] dark:text-[#F0F1EC] cursor-pointer"
               >
                 Show All Units
               </button>
@@ -445,38 +452,60 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                 const targetManualCluster = clusters.find((c) => c.id === targetManualId);
 
                 const statusTag = assignedCluster
-                  ? { label: 'Approved Allocation', style: 'bg-[#EBF0F4] text-[#3B5A6E] border-[#5B7A8C]/35' }
+                  ? {
+                      label: 'Approved Allocation',
+                      style:
+                        'bg-[#EBF0F4] text-[#3B5A6E] border-[#5B7A8C]/35 dark:bg-[#1E2930] dark:text-[#A5C2D2] dark:border-[#91AFC0]/35',
+                    }
                   : unit.status === 'Dispatched'
-                    ? { label: 'Sector Staging', style: 'bg-[#EBF0F4] text-[#3B5A6E] border-[#5B7A8C]/35' }
+                    ? {
+                        label: 'Sector Staging',
+                        style:
+                          'bg-[#EBF0F4] text-[#3B5A6E] border-[#5B7A8C]/35 dark:bg-[#1E2930] dark:text-[#A5C2D2] dark:border-[#91AFC0]/35',
+                      }
                     : proposedCluster
-                      ? { label: `Recommended Wave #${proposedRec?.rank}`, style: 'bg-[#FEF5E4] text-[#8F6114] border-[#C18A32]/40' }
-                      : { label: 'Unassigned Reserve', style: 'bg-[#E8F1EC] text-[#2F5A45] border-[#4A6B5D]/35' };
+                      ? {
+                          label: `Recommended Wave #${proposedRec?.rank}`,
+                          style:
+                            'bg-[#FEF5E4] text-[#8F6114] border-[#C18A32]/40 dark:bg-[#2B2417] dark:text-[#E6B96C] dark:border-[#D6A146]/40',
+                        }
+                      : {
+                          label: 'Unassigned Reserve',
+                          style:
+                            'bg-[#E8F1EC] text-[#2F5A45] border-[#4A6B5D]/35 dark:bg-[#1F2D26] dark:text-[#9CC0AA] dark:border-[#88A995]/35',
+                        };
 
                 return (
                   <div
                     key={unit.id}
-                    className="rounded border border-[#E6E2DA] bg-[#FAF8F4]/55 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-3"
+                    className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4]/55 dark:bg-[#171B19] p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-3"
                   >
                     {/* Source Unit Info */}
                     <div className="lg:w-[195px] shrink-0">
                       <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded bg-[#FFFFFF] border border-[#E6E2DA] flex items-center justify-center shrink-0">
+                        <span className="w-6 h-6 rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] flex items-center justify-center shrink-0">
                           {unit.type === 'Inflatable Boat' ? (
-                            <Anchor className="w-3.5 h-3.5 text-[#3B5A6E]" strokeWidth={1.65} />
+                            <Anchor
+                              className="w-3.5 h-3.5 text-[#3B5A6E] dark:text-[#91AFC0]"
+                              strokeWidth={1.65}
+                            />
                           ) : (
-                            <Stethoscope className="w-3.5 h-3.5 text-[#4A6B5D]" strokeWidth={1.65} />
+                            <Stethoscope
+                              className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995]"
+                              strokeWidth={1.65}
+                            />
                           )}
                         </span>
                         <div>
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-semibold text-[#1E2321]">
+                            <span className="text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                               {unit.name}
                             </span>
-                            <span className="font-mono-tech text-[10px] text-[#5C6460]">
+                            <span className="font-mono-tech text-[10px] text-[#5C6460] dark:text-[#A6B0A9]">
                               {unit.id}
                             </span>
                           </div>
-                          <p className="text-[10.5px] text-[#5C6460]">
+                          <p className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9]">
                             {unit.type} • Base: {unit.baseZone}
                           </p>
                         </div>
@@ -486,22 +515,22 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                     {/* Visual Flow Connector -> Destination & Incident Priority */}
                     <div className="flex-1 min-w-0 flex items-center gap-2">
                       <ArrowRight
-                        className="hidden lg:block w-3.5 h-3.5 text-[#848B87] shrink-0"
+                        className="hidden lg:block w-3.5 h-3.5 text-[#848B87] dark:text-[#7C8780] shrink-0"
                         strokeWidth={1.75}
                       />
 
                       {assignedCluster ? (
-                        <div className="flex-1 min-w-0 rounded border border-[#5B7A8C]/35 bg-[#FFFFFF] px-2.5 py-1.5 flex items-center justify-between gap-2">
+                        <div className="flex-1 min-w-0 rounded border border-[#5B7A8C]/35 dark:border-[#91AFC0]/35 bg-[#FFFFFF] dark:bg-[#222925] px-2.5 py-1.5 flex items-center justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321] whitespace-nowrap shrink-0">
+                              <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC] whitespace-nowrap shrink-0">
                                 {assignedCluster.id}
                               </span>
-                              <span className="text-[11px] font-medium text-[#1E2321] truncate">
+                              <span className="text-[11px] font-medium text-[#1E2321] dark:text-[#F0F1EC] truncate">
                                 {assignedCluster.neighborhood} — {assignedCluster.title}
                               </span>
                             </div>
-                            <p className="text-[10px] text-[#5C6460] truncate">
+                            <p className="text-[10px] text-[#5C6460] dark:text-[#A6B0A9] truncate">
                               Priority {assignedCluster.priorityScore} • {assignedCluster.peopleAtRisk} at risk
                             </p>
                           </div>
@@ -510,21 +539,21 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                           </div>
                         </div>
                       ) : unit.status === 'Dispatched' ? (
-                        <div className="flex-1 rounded border border-[#5B7A8C]/30 bg-[#FFFFFF] px-2.5 py-1.5 text-[11px] text-[#3B5A6E]">
+                        <div className="flex-1 rounded border border-[#5B7A8C]/30 dark:border-[#91AFC0]/35 bg-[#FFFFFF] dark:bg-[#222925] px-2.5 py-1.5 text-[11px] text-[#3B5A6E] dark:text-[#A5C2D2]">
                           Active at <span className="font-semibold">{unit.baseZone}</span> (non-cluster relief staging)
                         </div>
                       ) : proposedCluster && proposedRec ? (
-                        <div className="flex-1 min-w-0 rounded border border-[#C18A32]/40 bg-[#FFFFFF] px-2.5 py-1.5 flex items-center justify-between gap-2">
+                        <div className="flex-1 min-w-0 rounded border border-[#C18A32]/40 dark:border-[#D6A146]/45 bg-[#FFFFFF] dark:bg-[#222925] px-2.5 py-1.5 flex items-center justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-mono-tech text-[11px] font-semibold text-[#8F6114] whitespace-nowrap shrink-0">
+                              <span className="font-mono-tech text-[11px] font-semibold text-[#8F6114] dark:text-[#E6B96C] whitespace-nowrap shrink-0">
                                 {proposedCluster.id}
                               </span>
-                              <span className="text-[11px] font-medium text-[#1E2321] truncate">
+                              <span className="text-[11px] font-medium text-[#1E2321] dark:text-[#F0F1EC] truncate">
                                 {proposedCluster.neighborhood} — {proposedCluster.title}
                               </span>
                             </div>
-                            <p className="text-[10px] text-[#5C6460] truncate">
+                            <p className="text-[10px] text-[#5C6460] dark:text-[#A6B0A9] truncate">
                               Priority {proposedCluster.priorityScore} • Reliability {proposedCluster.reliabilityScore}/100 • {proposedCluster.peopleAtRisk} at risk
                             </p>
                           </div>
@@ -533,8 +562,8 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <div className="flex-1 rounded border border-[#E6E2DA] bg-[#FFFFFF] px-2.5 py-1.5 flex flex-wrap items-center gap-2">
-                          <span className="text-[10.5px] font-medium text-[#2F5A45]">
+                        <div className="flex-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] px-2.5 py-1.5 flex flex-wrap items-center gap-2">
+                          <span className="text-[10.5px] font-medium text-[#2F5A45] dark:text-[#9CC0AA]">
                             Standby
                           </span>
                           {pendingClusters.length > 0 ? (
@@ -547,7 +576,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                                   [unit.id]: e.target.value,
                                 }))
                               }
-                              className="w-full sm:w-auto sm:flex-1 min-w-0 rounded border border-[#E6E2DA] bg-[#FAF8F4] px-2 py-1 text-[11px] text-[#1E2321]"
+                              className="w-full sm:w-auto sm:flex-1 min-w-0 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] px-2 py-1 text-[11px] text-[#1E2321] dark:text-[#F0F1EC]"
                             >
                               {pendingClusters.map((pc) => (
                                 <option key={pc.id} value={pc.id}>
@@ -556,7 +585,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                               ))}
                             </select>
                           ) : (
-                            <span className="text-[11px] text-[#5C6460]">
+                            <span className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
                               No unassigned clusters waiting
                             </span>
                           )}
@@ -582,7 +611,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                               proposedRec.neighborhoodSpreadNote
                             )
                           }
-                          className="px-2.5 py-1 rounded bg-[#4A6B5D] hover:bg-[#3B564A] text-[#FFFFFF] text-[10.5px] font-medium transition-colors cursor-pointer"
+                          className="px-2.5 py-1 rounded bg-[#4A6B5D] hover:bg-[#3B564A] dark:bg-[#88A995] dark:hover:bg-[#769783] dark:text-[#141916] text-[#FFFFFF] text-[10.5px] font-medium transition-colors cursor-pointer"
                         >
                           Approve
                         </button>
@@ -601,7 +630,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                                 `Officer manually allocated standby ${unit.name} to ${targetManualCluster.neighborhood}.`
                               )
                             }
-                            className="px-2.5 py-1 rounded bg-[#4A6B5D] hover:bg-[#3B564A] text-[#FFFFFF] text-[10.5px] font-medium transition-colors cursor-pointer"
+                            className="px-2.5 py-1 rounded bg-[#4A6B5D] hover:bg-[#3B564A] dark:bg-[#88A995] dark:hover:bg-[#769783] dark:text-[#141916] text-[#FFFFFF] text-[10.5px] font-medium transition-colors cursor-pointer"
                           >
                             Assign
                           </button>
@@ -612,7 +641,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                           type="button"
                           onClick={() => onOpenClusterOnMap(assignedCluster.id)}
                           title="Inspect destination on Command Centre map"
-                          className="p-1 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#FAF8F4] text-[#5C6460] hover:text-[#1E2321] cursor-pointer"
+                          className="p-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC] cursor-pointer"
                         >
                           <ExternalLink className="w-3 h-3" strokeWidth={1.65} />
                         </button>
@@ -628,13 +657,13 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
         {/* Right: Fleet Allocation Comparison Visualization */}
         <section
           aria-label="Resource Allocation Balance Chart"
-          className="lg:col-span-4 bg-[#FFFFFF] border border-[#E6E2DA] rounded-md p-4 flex flex-col justify-between"
+          className="lg:col-span-4 bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md p-4 flex flex-col justify-between"
         >
           <div>
-            <h2 className="font-display text-sm font-semibold text-[#1E2321]">
+            <h2 className="font-display text-sm font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
               Allocation Balance by Asset Class
             </h2>
-            <p className="text-[11.5px] text-[#5C6460] mt-0.5">
+            <p className="text-[11.5px] text-[#5C6460] dark:text-[#A6B0A9] mt-0.5">
               Live breakdown of officer-approved, AI-recommended, and unassigned reserve units.
             </p>
           </div>
@@ -645,36 +674,63 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                 data={comparisonChartData}
                 margin={{ top: 10, right: 8, left: -20, bottom: 0 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E6E2DA" vertical={false} />
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke={isDark ? '#343D37' : '#E6E2DA'}
+                  vertical={false}
+                />
                 <XAxis
                   dataKey="category"
-                  tick={{ fontSize: 11, fill: '#1E2321' }}
-                  axisLine={{ stroke: '#E6E2DA' }}
+                  tick={{ fontSize: 11, fill: isDark ? '#F0F1EC' : '#1E2321' }}
+                  axisLine={{ stroke: isDark ? '#343D37' : '#E6E2DA' }}
                   tickLine={false}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fontSize: 10, fill: '#5C6460', fontFamily: 'JetBrains Mono' }}
+                  tick={{
+                    fontSize: 10,
+                    fill: isDark ? '#A6B0A9' : '#5C6460',
+                    fontFamily: 'JetBrains Mono',
+                  }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #E6E2DA',
+                    backgroundColor: isDark ? '#222925' : '#FFFFFF',
+                    border: `1px solid ${isDark ? '#343D37' : '#E6E2DA'}`,
                     borderRadius: '6px',
                     fontSize: '11px',
+                    color: isDark ? '#F0F1EC' : '#1E2321',
+                  }}
+                  itemStyle={{ color: isDark ? '#F0F1EC' : '#1E2321' }}
+                />
+                <Legend
+                  wrapperStyle={{
+                    fontSize: '11px',
+                    color: isDark ? '#A6B0A9' : '#5C6460',
                   }}
                 />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
-                <Bar dataKey="Approved" fill="#5B7A8C" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="Recommended" fill="#C18A32" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="Unassigned" fill="#4A6B5D" radius={[3, 3, 0, 0]} />
+                <Bar
+                  dataKey="Approved"
+                  fill={isDark ? '#91AFC0' : '#5B7A8C'}
+                  radius={[3, 3, 0, 0]}
+                />
+                <Bar
+                  dataKey="Recommended"
+                  fill={isDark ? '#D6A146' : '#C18A32'}
+                  radius={[3, 3, 0, 0]}
+                />
+                <Bar
+                  dataKey="Unassigned"
+                  fill={isDark ? '#88A995' : '#4A6B5D'}
+                  radius={[3, 3, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
 
-          <div className="rounded border border-[#E6E2DA] bg-[#FAF8F4] px-3 py-2 text-[11px] text-[#5C6460]">
+          <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] px-3 py-2 text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
             Spread policy: Prevents assigning two boats to the same neighborhood while verified sectors wait.
           </div>
         </section>
@@ -683,28 +739,28 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
       {/* Explainable Recommendation Panel */}
       <section
         aria-label="Explainable AI Recommendation Panel"
-        className="bg-[#FFFFFF] border border-[#E6E2DA] rounded-md p-4"
+        className="bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md p-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
-            <h2 className="font-display text-sm font-semibold text-[#1E2321]">
+            <h2 className="font-display text-sm font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
               Explainable Wave Recommendations
             </h2>
-            <p className="text-[11.5px] text-[#5C6460]">
+            <p className="text-[11.5px] text-[#5C6460] dark:text-[#A6B0A9]">
               Each recommendation explains asset fit, neighborhood spread, and competing wards held below. Officer approval is mandatory.
             </p>
           </div>
-          <span className="font-mono-tech text-[11px] text-[#5C6460]">
+          <span className="font-mono-tech text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
             {recommendations.length} pending recommendations
           </span>
         </div>
 
         {recommendations.length === 0 ? (
-          <div className="rounded border border-[#E6E2DA] bg-[#FAF8F4] p-5 text-center">
-            <p className="text-xs font-semibold text-[#1E2321]">
+          <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] p-5 text-center">
+            <p className="text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
               No pending AI wave recommendations
             </p>
-            <p className="text-[11px] text-[#5C6460] mt-1">
+            <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] mt-1">
               All eligible high-reliability incidents are dispatched, awaiting field verification, or declined by officer. Use the Action Table below for manual assignment or reassignment.
             </p>
           </div>
@@ -716,65 +772,71 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
               return (
                 <div
                   key={rec.clusterId}
-                  className="rounded-md border border-[#E6E2DA] bg-[#FAF8F4]/60 p-3.5 flex flex-col justify-between gap-3"
+                  className="rounded-md border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4]/60 dark:bg-[#171B19] p-3.5 flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-tech text-[11px] font-semibold px-2 py-0.5 rounded bg-[#FFFFFF] border border-[#E6E2DA] text-[#4A6B5D]">
+                      <span className="font-mono-tech text-[11px] font-semibold px-2 py-0.5 rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] text-[#4A6B5D] dark:text-[#88A995]">
                         WAVE #{rec.rank} • {cluster.id}
                       </span>
-                      <span className="px-2 py-0.5 rounded border border-[#5B7A8C]/35 bg-[#EBF0F4] text-[#3B5A6E] text-[11px] font-medium">
+                      <span className="px-2 py-0.5 rounded border border-[#5B7A8C]/35 dark:border-[#91AFC0]/35 bg-[#EBF0F4] dark:bg-[#1E2930] text-[#3B5A6E] dark:text-[#A5C2D2] text-[11px] font-medium">
                         {rec.unitName}
                       </span>
                     </div>
 
                     <div>
-                      <h3 className="text-xs font-semibold text-[#1E2321] leading-snug">
+                      <h3 className="text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC] leading-snug">
                         {cluster.title}
                       </h3>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#5C6460]">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
                         <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3 h-3 text-[#4A6B5D]" strokeWidth={1.65} />
+                          <MapPin
+                            className="w-3 h-3 text-[#4A6B5D] dark:text-[#88A995]"
+                            strokeWidth={1.65}
+                          />
                           {cluster.neighborhood}
                         </span>
                         <SeverityBadge urgency={cluster.urgency} size="xs" />
-                        <span className="font-mono-tech text-[10.5px] font-semibold text-[#1E2321]">
+                        <span className="font-mono-tech text-[10.5px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                           P:{cluster.priorityScore}
                         </span>
-                        <span className="font-mono-tech text-[10.5px] font-semibold text-[#2F5A45]">
+                        <span className="font-mono-tech text-[10.5px] font-semibold text-[#2F5A45] dark:text-[#88A995]">
                           Rel:{cluster.reliabilityScore}/100
                         </span>
-                        <span className="inline-flex items-center gap-0.5 font-mono-tech text-[10.5px] text-[#1E2321]">
-                          <Users className="w-3 h-3 text-[#5B7A8C]" strokeWidth={1.65} />
+                        <span className="inline-flex items-center gap-0.5 font-mono-tech text-[10.5px] text-[#1E2321] dark:text-[#F0F1EC]">
+                          <Users
+                            className="w-3 h-3 text-[#5B7A8C] dark:text-[#91AFC0]"
+                            strokeWidth={1.65}
+                          />
                           {cluster.peopleAtRisk}
                         </span>
                       </div>
                     </div>
 
-                    <div className="rounded border border-[#E6E2DA] bg-[#FFFFFF] p-2.5 space-y-1.5">
-                      <span className="block text-[10px] uppercase tracking-wider font-semibold text-[#4A6B5D]">
+                    <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] p-2.5 space-y-1.5">
+                      <span className="block text-[10px] uppercase tracking-wider font-semibold text-[#4A6B5D] dark:text-[#88A995]">
                         Why This Resource &amp; Sector First
                       </span>
-                      <p className="text-[11px] text-[#5C6460] leading-relaxed">
+                      <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] leading-relaxed">
                         {rec.reason}
                       </p>
-                      <p className="text-[10.5px] font-medium text-[#2F5A45] pt-1 border-t border-[#E6E2DA]">
+                      <p className="text-[10.5px] font-medium text-[#2F5A45] dark:text-[#9CC0AA] pt-1 border-t border-[#E6E2DA] dark:border-[#343D37]">
                         {rec.neighborhoodSpreadNote}
                       </p>
                     </div>
 
                     {rec.competingIncidents.length > 0 && (
-                      <div className="rounded border border-[#E6E2DA] bg-[#FFFFFF] p-2.5">
-                        <span className="block text-[10px] uppercase tracking-wider font-semibold text-[#5C6460] mb-1">
+                      <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] p-2.5">
+                        <span className="block text-[10px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9] mb-1">
                           Competing Sectors Deferred
                         </span>
                         <ul className="space-y-1">
                           {rec.competingIncidents.map((comp) => (
                             <li
                               key={comp.clusterId}
-                              className="text-[10.5px] text-[#5C6460] leading-snug"
+                              className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9] leading-snug"
                             >
-                              <span className="font-mono-tech font-semibold text-[#1E2321]">
+                              <span className="font-mono-tech font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                                 {comp.clusterId}
                               </span>{' '}
                               ({comp.neighborhood}, P:{comp.priorityScore}): {comp.reasonDeferred}
@@ -786,7 +848,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                   </div>
 
                   {/* Officer Sign-Off Note + Explicit Approval Controls */}
-                  <div className="pt-2.5 border-t border-[#E6E2DA] space-y-2">
+                  <div className="pt-2.5 border-t border-[#E6E2DA] dark:border-[#343D37] space-y-2">
                     <input
                       type="text"
                       value={officerNotesByCluster[cluster.id] ?? ''}
@@ -798,7 +860,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                       }
                       placeholder="Optional officer sign-off note..."
                       aria-label={`Officer sign-off note for ${cluster.id}`}
-                      className="w-full rounded border border-[#E6E2DA] bg-[#FFFFFF] px-2.5 py-1 text-[11px] text-[#1E2321] placeholder:text-[#848B87] focus:outline-none focus:border-[#4A6B5D]"
+                      className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] px-2.5 py-1 text-[11px] text-[#1E2321] dark:text-[#F0F1EC] placeholder:text-[#848B87] dark:placeholder:text-[#7C8780] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#88A995]"
                     />
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
@@ -806,14 +868,14 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                         onClick={() =>
                           handleApprove(cluster, rec.unitId, rec.neighborhoodSpreadNote)
                         }
-                        className="flex-1 px-2.5 py-1.5 rounded bg-[#4A6B5D] hover:bg-[#3B564A] text-[#FFFFFF] text-[11px] font-medium transition-colors cursor-pointer"
+                        className="flex-1 px-2.5 py-1.5 rounded bg-[#4A6B5D] hover:bg-[#3B564A] dark:bg-[#88A995] dark:hover:bg-[#769783] dark:text-[#141916] text-[#FFFFFF] text-[11px] font-medium transition-colors cursor-pointer"
                       >
                         Approve Dispatch
                       </button>
                       <button
                         type="button"
                         onClick={() => handleRejectRecommendation(cluster)}
-                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#F8ECE8] text-[#5C6460] hover:text-[#9A3F29] text-[11px] font-medium transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] hover:bg-[#F8ECE8] dark:hover:bg-[#2E201C] text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#9A3F29] dark:hover:text-[#E59B85] text-[11px] font-medium transition-colors cursor-pointer"
                       >
                         <XCircle className="w-3 h-3" strokeWidth={1.65} />
                         Reject
@@ -821,7 +883,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRequestVerification(cluster)}
-                        className="px-2 py-1.5 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#FEF5E4] text-[#5C6460] hover:text-[#8F6114] text-[11px] font-medium transition-colors cursor-pointer"
+                        className="px-2 py-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] hover:bg-[#FEF5E4] dark:hover:bg-[#2B2417] text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#8F6114] dark:hover:text-[#E6B96C] text-[11px] font-medium transition-colors cursor-pointer"
                       >
                         Verify
                       </button>
@@ -835,16 +897,16 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
       </section>
 
       {/* Sortable Officer Action Table (Desktop/Tablet md+) + Incident Action Cards (Mobile < md) */}
-      <section className="bg-[#FFFFFF] border border-[#E6E2DA] rounded-md overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#E6E2DA] flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F4]/70">
-          <h2 className="font-display text-sm font-semibold text-[#1E2321]">
+      <section className="bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E6E2DA] dark:border-[#343D37] flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F4]/70 dark:bg-[#1B211E]">
+          <h2 className="font-display text-sm font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
             All Incidents — Officer Action &amp; Reassignment
           </h2>
-          <span className="hidden md:inline text-[11px] text-[#5C6460]">
+          <span className="hidden md:inline text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
             Click column headers to sort
           </span>
           <div className="flex md:hidden items-center gap-1.5 text-[11px]">
-            <span className="text-[#5C6460]">Sort:</span>
+            <span className="text-[#5C6460] dark:text-[#A6B0A9]">Sort:</span>
             {(
               [
                 { id: 'priorityScore', label: 'Priority' },
@@ -858,8 +920,8 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                 onClick={() => toggleSort(opt.id)}
                 className={`px-2 py-0.5 rounded border text-[10.5px] font-medium cursor-pointer ${
                   sortBy === opt.id
-                    ? 'bg-[#1E2321] border-[#1E2321] text-[#FFFFFF]'
-                    : 'bg-[#FFFFFF] border-[#E6E2DA] text-[#5C6460]'
+                    ? 'bg-[#1E2321] border-[#1E2321] text-[#FFFFFF] dark:bg-[#F0F1EC] dark:border-[#F0F1EC] dark:text-[#171B19]'
+                    : 'bg-[#FFFFFF] dark:bg-[#171B19] border-[#E6E2DA] dark:border-[#343D37] text-[#5C6460] dark:text-[#A6B0A9]'
                 }`}
               >
                 {opt.label}
@@ -868,8 +930,8 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
           </div>
         </div>
 
-        {/* Mobile Incident Cards (< md): Zero horizontal scrolling, all dispatch info & actions preserved */}
-        <div className="md:hidden divide-y divide-[#E6E2DA]">
+        {/* Mobile Incident Cards (< md) */}
+        <div className="md:hidden divide-y divide-[#E6E2DA] dark:divide-[#343D37]">
           {sortedTableClusters.map((cluster) => {
             const isHighlighted = cluster.id === highlightedClusterId;
             const chosenUnitId = getChosenUnitId(cluster);
@@ -881,29 +943,31 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
               <div
                 key={`mobile-${cluster.id}`}
                 className={`p-3.5 space-y-2.5 ${
-                  isHighlighted ? 'bg-[#E8F1EC]/35' : 'bg-[#FFFFFF]'
+                  isHighlighted
+                    ? 'bg-[#E8F1EC]/35 dark:bg-[#1F2D26]/50'
+                    : 'bg-[#FFFFFF] dark:bg-[#222925]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono-tech text-xs font-semibold text-[#1E2321]">
+                      <span className="font-mono-tech text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                         {cluster.id}
                       </span>
-                      <span className="text-[11px] text-[#5C6460]">
+                      <span className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
                         {cluster.neighborhood}
                       </span>
                       {onOpenClusterOnMap && (
                         <button
                           type="button"
                           onClick={() => onOpenClusterOnMap(cluster.id)}
-                          className="text-[10.5px] font-medium text-[#4A6B5D] hover:underline cursor-pointer"
+                          className="text-[10.5px] font-medium text-[#4A6B5D] dark:text-[#88A995] hover:underline cursor-pointer"
                         >
                           Map ↗
                         </button>
                       )}
                     </div>
-                    <h3 className="mt-0.5 text-xs font-semibold text-[#1E2321] leading-snug">
+                    <h3 className="mt-0.5 text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC] leading-snug">
                       {cluster.title}
                     </h3>
                   </div>
@@ -913,46 +977,46 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                   <SeverityBadge urgency={cluster.urgency} size="xs" />
                   <StatusBadge status={cluster.status} size="xs" />
                   {cluster.contradictions.length > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#9A3F29]">
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#9A3F29] dark:text-[#E59B85]">
                       <AlertTriangle className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                       Contradiction unresolved
                     </span>
                   )}
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 rounded border border-[#E6E2DA] bg-[#FAF8F4] px-2.5 py-2 text-xs">
+                <div className="grid grid-cols-3 gap-2 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] px-2.5 py-2 text-xs">
                   <div>
-                    <span className="block text-[9.5px] uppercase tracking-wider text-[#5C6460]">
+                    <span className="block text-[9.5px] uppercase tracking-wider text-[#5C6460] dark:text-[#A6B0A9]">
                       Priority
                     </span>
-                    <span className="font-mono-tech font-semibold text-[#1E2321]">
+                    <span className="font-mono-tech font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                       {cluster.priorityScore}
                     </span>
                   </div>
                   <div>
-                    <span className="block text-[9.5px] uppercase tracking-wider text-[#5C6460]">
+                    <span className="block text-[9.5px] uppercase tracking-wider text-[#5C6460] dark:text-[#A6B0A9]">
                       Reliability
                     </span>
                     <span
                       className={`font-mono-tech font-semibold ${
                         cluster.reliabilityScore >= 75
-                          ? 'text-[#2F5A45]'
+                          ? 'text-[#2F5A45] dark:text-[#88A995]'
                           : cluster.reliabilityScore >= 55
-                            ? 'text-[#8F6114]'
-                            : 'text-[#B85D43]'
+                            ? 'text-[#8F6114] dark:text-[#E6B96C]'
+                            : 'text-[#B85D43] dark:text-[#D17B62]'
                       }`}
                     >
                       {cluster.reliabilityScore}/100
                     </span>
                   </div>
                   <div>
-                    <span className="block text-[9.5px] uppercase tracking-wider text-[#5C6460]">
+                    <span className="block text-[9.5px] uppercase tracking-wider text-[#5C6460] dark:text-[#A6B0A9]">
                       At Risk
                     </span>
-                    <span className="font-mono-tech font-semibold text-[#1E2321]">
+                    <span className="font-mono-tech font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                       {cluster.peopleAtRisk}
                       {cluster.vulnerableCount > 0 && (
-                        <span className="font-sans text-[10px] font-normal text-[#8F6114] ml-1">
+                        <span className="font-sans text-[10px] font-normal text-[#8F6114] dark:text-[#E6B96C] ml-1">
                           ({cluster.vulnerableCount}v)
                         </span>
                       )}
@@ -963,7 +1027,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                 {/* Resource Assignment Selector */}
                 <div>
                   {isDispatched ? (
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#EBF0F4] border border-[#5B7A8C]/30 text-[#3B5A6E] text-[11px] font-medium w-full">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#EBF0F4] dark:bg-[#1E2930] border border-[#5B7A8C]/30 dark:border-[#91AFC0]/35 text-[#3B5A6E] dark:text-[#A5C2D2] text-[11px] font-medium w-full">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.65} />
                       <span className="truncate">Assigned: {cluster.assignedUnitLabel}</span>
                     </div>
@@ -977,7 +1041,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                           [cluster.id]: e.target.value,
                         }))
                       }
-                      className="w-full min-w-0 rounded border border-[#E6E2DA] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#1E2321] focus:outline-none focus:border-[#4A6B5D]"
+                      className="w-full min-w-0 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] px-2.5 py-1.5 text-xs text-[#1E2321] dark:text-[#F0F1EC] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#88A995]"
                     >
                       {availableUnits.map((u) => (
                         <option key={u.id} value={u.id}>
@@ -998,7 +1062,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                             [cluster.id]: e.target.value,
                           }))
                         }
-                        className="w-full min-w-0 rounded border border-[#E6E2DA] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#1E2321]"
+                        className="w-full min-w-0 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] px-2.5 py-1.5 text-xs text-[#1E2321] dark:text-[#F0F1EC]"
                       >
                         {dispatchedUnits.map((u) => (
                           <option key={u.id} value={u.id}>
@@ -1016,7 +1080,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleApprove(cluster, chosenUnitId)}
-                      className="flex-1 min-w-[120px] px-2.5 py-1.5 rounded bg-[#4A6B5D] hover:bg-[#3B564A] text-[#FFFFFF] text-[11px] font-medium transition-colors cursor-pointer"
+                      className="flex-1 min-w-[120px] px-2.5 py-1.5 rounded bg-[#4A6B5D] hover:bg-[#3B564A] dark:bg-[#88A995] dark:hover:bg-[#769783] dark:text-[#141916] text-[#FFFFFF] text-[11px] font-medium transition-colors cursor-pointer"
                     >
                       Approve Dispatch
                     </button>
@@ -1026,7 +1090,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleReassign(cluster)}
-                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#EBF0F4] text-[#3B5A6E] text-[11px] font-medium transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] hover:bg-[#EBF0F4] dark:hover:bg-[#1E2930] text-[#3B5A6E] dark:text-[#A5C2D2] text-[11px] font-medium transition-colors cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" strokeWidth={1.65} />
                       Reassign
@@ -1037,7 +1101,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRejectRecommendation(cluster)}
-                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#F8ECE8] text-[#9A3F29] text-[11px] font-medium transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] hover:bg-[#F8ECE8] dark:hover:bg-[#2E201C] text-[#9A3F29] dark:text-[#E59B85] text-[11px] font-medium transition-colors cursor-pointer"
                     >
                       <XCircle className="w-3 h-3" strokeWidth={1.65} />
                       Reject
@@ -1047,7 +1111,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleRequestVerification(cluster)}
-                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#FEF5E4] text-[#8F6114] text-[11px] font-medium transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] hover:bg-[#FEF5E4] dark:hover:bg-[#2B2417] text-[#8F6114] dark:text-[#E6B96C] text-[11px] font-medium transition-colors cursor-pointer"
                   >
                     <HelpCircle className="w-3 h-3" strokeWidth={1.65} />
                     Verify
@@ -1062,14 +1126,14 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-[#E6E2DA] bg-[#FAF8F4] text-[10.5px] uppercase tracking-wider text-[#5C6460]">
+              <tr className="border-b border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[10.5px] uppercase tracking-wider text-[#5C6460] dark:text-[#A6B0A9]">
                 <th className="py-2.5 px-4 font-semibold">Incident</th>
                 <th className="py-2.5 px-3 font-semibold">Severity &amp; Status</th>
                 <th className="py-2.5 px-3 font-semibold">
                   <button
                     type="button"
                     onClick={() => toggleSort('priorityScore')}
-                    className="inline-flex items-center gap-1 hover:text-[#1E2321] cursor-pointer"
+                    className="inline-flex items-center gap-1 hover:text-[#1E2321] dark:hover:text-[#F0F1EC] cursor-pointer"
                   >
                     Priority
                     <ArrowUpDown className="w-3 h-3" strokeWidth={1.65} />
@@ -1079,7 +1143,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleSort('reliabilityScore')}
-                    className="inline-flex items-center gap-1 hover:text-[#1E2321] cursor-pointer"
+                    className="inline-flex items-center gap-1 hover:text-[#1E2321] dark:hover:text-[#F0F1EC] cursor-pointer"
                   >
                     Reliability
                     <ArrowUpDown className="w-3 h-3" strokeWidth={1.65} />
@@ -1089,7 +1153,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleSort('peopleAtRisk')}
-                    className="inline-flex items-center gap-1 hover:text-[#1E2321] cursor-pointer"
+                    className="inline-flex items-center gap-1 hover:text-[#1E2321] dark:hover:text-[#F0F1EC] cursor-pointer"
                   >
                     At Risk
                     <ArrowUpDown className="w-3 h-3" strokeWidth={1.65} />
@@ -1099,7 +1163,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                 <th className="py-2.5 px-4 font-semibold text-right">Officer Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E6E2DA] text-xs">
+            <tbody className="divide-y divide-[#E6E2DA] dark:divide-[#343D37] text-xs">
               {sortedTableClusters.map((cluster) => {
                 const isHighlighted = cluster.id === highlightedClusterId;
                 const chosenUnitId = getChosenUnitId(cluster);
@@ -1109,31 +1173,35 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                 return (
                   <tr
                     key={cluster.id}
-                    className={isHighlighted ? 'bg-[#E8F1EC]/40' : 'hover:bg-[#FAF8F4]/70'}
+                    className={
+                      isHighlighted
+                        ? 'bg-[#E8F1EC]/40 dark:bg-[#1F2D26]/60'
+                        : 'hover:bg-[#FAF8F4]/70 dark:hover:bg-[#28302B]'
+                    }
                   >
                     <td className="py-3 px-4 align-top max-w-[260px]">
                       <div className="flex items-center gap-2 mb-0.5">
-                        <span className="font-mono-tech font-semibold text-[#1E2321]">
+                        <span className="font-mono-tech font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                           {cluster.id}
                         </span>
-                        <span className="text-[11px] text-[#5C6460]">
+                        <span className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
                           {cluster.neighborhood}
                         </span>
                         {onOpenClusterOnMap && (
                           <button
                             type="button"
                             onClick={() => onOpenClusterOnMap(cluster.id)}
-                            className="text-[10.5px] text-[#4A6B5D] hover:underline cursor-pointer"
+                            className="text-[10.5px] text-[#4A6B5D] dark:text-[#88A995] hover:underline cursor-pointer"
                           >
                             Map ↗
                           </button>
                         )}
                       </div>
-                      <p className="font-medium text-[#1E2321] leading-snug">
+                      <p className="font-medium text-[#1E2321] dark:text-[#F0F1EC] leading-snug">
                         {cluster.title}
                       </p>
                       {cluster.contradictions.length > 0 && (
-                        <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] text-[#9A3F29]">
+                        <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] text-[#9A3F29] dark:text-[#E59B85]">
                           <AlertTriangle className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                           Contradiction unresolved
                         </p>
@@ -1147,7 +1215,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                       </div>
                     </td>
 
-                    <td className="py-3 px-3 align-top font-mono-tech font-semibold text-[#1E2321]">
+                    <td className="py-3 px-3 align-top font-mono-tech font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                       {cluster.priorityScore}
                     </td>
 
@@ -1155,20 +1223,20 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                       <span
                         className={
                           cluster.reliabilityScore >= 75
-                            ? 'text-[#2F5A45]'
+                            ? 'text-[#2F5A45] dark:text-[#88A995]'
                             : cluster.reliabilityScore >= 55
-                              ? 'text-[#8F6114]'
-                              : 'text-[#B85D43]'
+                              ? 'text-[#8F6114] dark:text-[#E6B96C]'
+                              : 'text-[#B85D43] dark:text-[#D17B62]'
                         }
                       >
                         {cluster.reliabilityScore}/100
                       </span>
                     </td>
 
-                    <td className="py-3 px-3 align-top text-[#1E2321]">
+                    <td className="py-3 px-3 align-top text-[#1E2321] dark:text-[#F0F1EC]">
                       <span className="font-mono-tech font-medium">{cluster.peopleAtRisk}</span>
                       {cluster.vulnerableCount > 0 && (
-                        <span className="block text-[10.5px] text-[#8F6114]">
+                        <span className="block text-[10.5px] text-[#8F6114] dark:text-[#E6B96C]">
                           {cluster.vulnerableCount} vulnerable
                         </span>
                       )}
@@ -1176,7 +1244,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
 
                     <td className="py-3 px-3 align-top">
                       {isDispatched ? (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-[#EBF0F4] border border-[#5B7A8C]/30 text-[#3B5A6E] text-[11px] font-medium">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-[#EBF0F4] dark:bg-[#1E2930] border border-[#5B7A8C]/30 dark:border-[#91AFC0]/35 text-[#3B5A6E] dark:text-[#A5C2D2] text-[11px] font-medium">
                           <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.65} />
                           {cluster.assignedUnitLabel}
                         </span>
@@ -1190,7 +1258,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                               [cluster.id]: e.target.value,
                             }))
                           }
-                          className="rounded border border-[#E6E2DA] bg-[#FFFFFF] px-2 py-1 text-xs text-[#1E2321] focus:outline-none focus:border-[#4A6B5D]"
+                          className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] px-2 py-1 text-xs text-[#1E2321] dark:text-[#F0F1EC] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#88A995]"
                         >
                           {availableUnits.map((u) => (
                             <option key={u.id} value={u.id}>
@@ -1200,7 +1268,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                         </select>
                       ) : (
                         <div className="space-y-1">
-                          <span className="block text-[10.5px] text-[#8F6114]">
+                          <span className="block text-[10.5px] text-[#8F6114] dark:text-[#E6B96C]">
                             Reassign active unit:
                           </span>
                           {dispatchedUnits.length > 0 && (
@@ -1215,7 +1283,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                                   [cluster.id]: e.target.value,
                                 }))
                               }
-                              className="rounded border border-[#E6E2DA] bg-[#FFFFFF] px-2 py-1 text-xs text-[#1E2321]"
+                              className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] px-2 py-1 text-xs text-[#1E2321] dark:text-[#F0F1EC]"
                             >
                               {dispatchedUnits.map((u) => (
                                 <option key={u.id} value={u.id}>
@@ -1234,7 +1302,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleApprove(cluster, chosenUnitId)}
-                            className="px-2.5 py-1 rounded bg-[#4A6B5D] hover:bg-[#3B564A] text-[#FFFFFF] text-[11px] font-medium transition-colors cursor-pointer"
+                            className="px-2.5 py-1 rounded bg-[#4A6B5D] hover:bg-[#3B564A] dark:bg-[#88A995] dark:hover:bg-[#769783] dark:text-[#141916] text-[#FFFFFF] text-[11px] font-medium transition-colors cursor-pointer"
                           >
                             Approve Dispatch
                           </button>
@@ -1244,7 +1312,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleReassign(cluster)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#EBF0F4] text-[#3B5A6E] text-[11px] font-medium transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] hover:bg-[#EBF0F4] dark:hover:bg-[#1E2930] text-[#3B5A6E] dark:text-[#A5C2D2] text-[11px] font-medium transition-colors cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3" strokeWidth={1.65} />
                             Reassign
@@ -1254,7 +1322,7 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleRequestVerification(cluster)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#FEF5E4] text-[#8F6114] text-[11px] font-medium transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] hover:bg-[#FEF5E4] dark:hover:bg-[#2B2417] text-[#8F6114] dark:text-[#E6B96C] text-[11px] font-medium transition-colors cursor-pointer"
                         >
                           <HelpCircle className="w-3 h-3" strokeWidth={1.65} />
                           Verify
@@ -1272,16 +1340,19 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
       {/* Officer Decision Timeline */}
       <section
         aria-label="Officer Decision Timeline"
-        className="bg-[#FFFFFF] border border-[#E6E2DA] rounded-md p-4"
+        className="bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md p-4"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <div className="flex items-center gap-2">
-            <ClipboardList className="w-4 h-4 text-[#4A6B5D]" strokeWidth={1.65} />
+            <ClipboardList
+              className="w-4 h-4 text-[#4A6B5D] dark:text-[#88A995]"
+              strokeWidth={1.65}
+            />
             <div>
-              <h2 className="font-display text-sm font-semibold text-[#1E2321]">
+              <h2 className="font-display text-sm font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                 Officer Decision Timeline
               </h2>
-              <p className="text-[11px] text-[#5C6460]">
+              <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
                 Chronological human-in-the-loop audit trail ({decisionLog.length} actions logged)
               </p>
             </div>
@@ -1304,8 +1375,8 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                 onClick={() => setTimelineFilter(f.id)}
                 className={`px-2 py-0.5 rounded text-[10.5px] font-medium border transition-colors cursor-pointer ${
                   timelineFilter === f.id
-                    ? 'bg-[#1E2321] border-[#1E2321] text-[#FFFFFF]'
-                    : 'bg-[#FAF8F4] border-[#E6E2DA] text-[#5C6460] hover:text-[#1E2321]'
+                    ? 'bg-[#1E2321] border-[#1E2321] text-[#FFFFFF] dark:bg-[#F0F1EC] dark:border-[#F0F1EC] dark:text-[#171B19]'
+                    : 'bg-[#FAF8F4] dark:bg-[#171B19] border-[#E6E2DA] dark:border-[#343D37] text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
                 }`}
               >
                 {f.label}
@@ -1315,44 +1386,44 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
         </div>
 
         {filteredTimeline.length === 0 ? (
-          <div className="py-6 text-center text-xs text-[#5C6460] rounded border border-[#E6E2DA] bg-[#FAF8F4]">
+          <div className="py-6 text-center text-xs text-[#5C6460] dark:text-[#A6B0A9] rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19]">
             No officer decision records match the selected filter.
           </div>
         ) : (
-          <div className="relative pl-5 space-y-3 before:content-[''] before:absolute before:left-[9px] before:top-2 before:bottom-2 before:w-px before:bg-[#E6E2DA]">
+          <div className="relative pl-5 space-y-3 before:content-[''] before:absolute before:left-[9px] before:top-2 before:bottom-2 before:w-px before:bg-[#E6E2DA] dark:before:bg-[#343D37]">
             {filteredTimeline.map((entry) => {
               const dotTone =
                 entry.officerAction === 'Approved Dispatch'
-                  ? 'bg-[#5B7A8C] border-[#FFFFFF]'
+                  ? 'bg-[#5B7A8C] dark:bg-[#91AFC0] border-[#FFFFFF] dark:border-[#222925]'
                   : entry.officerAction === 'Reassigned Resource'
-                    ? 'bg-[#4A6B5D] border-[#FFFFFF]'
+                    ? 'bg-[#4A6B5D] dark:bg-[#88A995] border-[#FFFFFF] dark:border-[#222925]'
                     : entry.officerAction === 'Rejected Recommendation'
-                      ? 'bg-[#B85D43] border-[#FFFFFF]'
+                      ? 'bg-[#B85D43] dark:bg-[#D17B62] border-[#FFFFFF] dark:border-[#222925]'
                       : entry.officerAction === 'Resolved Contradiction'
-                        ? 'bg-[#2F5A45] border-[#FFFFFF]'
-                        : 'bg-[#C18A32] border-[#FFFFFF]';
+                        ? 'bg-[#2F5A45] dark:bg-[#88A995] border-[#FFFFFF] dark:border-[#222925]'
+                        : 'bg-[#C18A32] dark:bg-[#D6A146] border-[#FFFFFF] dark:border-[#222925]';
 
               const badgeTone =
                 entry.officerAction === 'Approved Dispatch'
-                  ? 'bg-[#EBF0F4] text-[#3B5A6E]'
+                  ? 'bg-[#EBF0F4] text-[#3B5A6E] dark:bg-[#1E2930] dark:text-[#A5C2D2]'
                   : entry.officerAction === 'Reassigned Resource'
-                    ? 'bg-[#E8F1EC] text-[#2F5A45]'
+                    ? 'bg-[#E8F1EC] text-[#2F5A45] dark:bg-[#1F2D26] dark:text-[#9CC0AA]'
                     : entry.officerAction === 'Rejected Recommendation'
-                      ? 'bg-[#F8ECE8] text-[#9A3F29]'
+                      ? 'bg-[#F8ECE8] text-[#9A3F29] dark:bg-[#2E201C] dark:text-[#E59B85]'
                       : entry.officerAction === 'Resolved Contradiction'
-                        ? 'bg-[#E8F1EC] text-[#2F5A45]'
-                        : 'bg-[#FEF5E4] text-[#8F6114]';
+                        ? 'bg-[#E8F1EC] text-[#2F5A45] dark:bg-[#1F2D26] dark:text-[#9CC0AA]'
+                        : 'bg-[#FEF5E4] text-[#8F6114] dark:bg-[#2B2417] dark:text-[#E6B96C]';
 
               return (
                 <div key={entry.id} className="relative">
                   <span
-                    className={`absolute -left-5 top-1.5 w-3 h-3 rounded-full border-2 ring-1 ring-[#E6E2DA] ${dotTone}`}
+                    className={`absolute -left-5 top-1.5 w-3 h-3 rounded-full border-2 ring-1 ring-[#E6E2DA] dark:ring-[#343D37] ${dotTone}`}
                     aria-hidden="true"
                   />
-                  <div className="rounded border border-[#E6E2DA] bg-[#FAF8F4]/60 px-3 py-2">
+                  <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4]/60 dark:bg-[#171B19] px-3 py-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono-tech text-[10.5px] font-semibold text-[#5C6460]">
+                        <span className="font-mono-tech text-[10.5px] font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
                           {entry.timestamp}
                         </span>
                         <span className={`px-2 py-0.5 rounded text-[10.5px] font-medium ${badgeTone}`}>
@@ -1361,22 +1432,24 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenClusterOnMap?.(entry.clusterId)}
-                          className="font-mono-tech text-[11px] font-semibold text-[#1E2321] hover:text-[#4A6B5D] hover:underline cursor-pointer"
+                          className="font-mono-tech text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC] hover:text-[#4A6B5D] dark:hover:text-[#88A995] hover:underline cursor-pointer"
                         >
                           {entry.clusterId}
                         </button>
-                        <span className="text-[11px] text-[#5C6460]">{entry.clusterTitle}</span>
+                        <span className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
+                          {entry.clusterTitle}
+                        </span>
                         {entry.unitName && (
-                          <span className="font-mono-tech text-[10.5px] px-1.5 py-0.5 rounded bg-[#FFFFFF] border border-[#E6E2DA] text-[#3B5A6E]">
+                          <span className="font-mono-tech text-[10.5px] px-1.5 py-0.5 rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] text-[#3B5A6E] dark:text-[#A5C2D2]">
                             {entry.unitName}
                           </span>
                         )}
                       </div>
-                      <span className="font-mono-tech text-[10px] text-[#848B87]">
+                      <span className="font-mono-tech text-[10px] text-[#848B87] dark:text-[#7C8780]">
                         {entry.id}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11.5px] text-[#5C6460] leading-relaxed">
+                    <p className="mt-1 text-[11.5px] text-[#5C6460] dark:text-[#A6B0A9] leading-relaxed">
                       {entry.note}
                     </p>
                   </div>
@@ -1386,8 +1459,11 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
           </div>
         )}
 
-        <div className="mt-3 pt-3 border-t border-[#E6E2DA] flex items-center gap-2 text-[11px] text-[#5C6460]">
-          <ShieldAlert className="w-3.5 h-3.5 text-[#4A6B5D] shrink-0" strokeWidth={1.65} />
+        <div className="mt-3 pt-3 border-t border-[#E6E2DA] dark:border-[#343D37] flex items-center gap-2 text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
+          <ShieldAlert
+            className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995] shrink-0"
+            strokeWidth={1.65}
+          />
           <span>
             Audit safeguard: All unit commitments require explicit human officer sign-off and remain persisted for shift handover.
           </span>

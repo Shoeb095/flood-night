@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Crosshair,
   FileText,
+  Globe,
   Hand,
   HelpCircle,
   Layers,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFlood } from '../context/FloodContext';
+import { type ResolvedTheme, useTheme } from '../context/ThemeContext';
 import type {
   ClusterStatus,
   IncidentCluster,
@@ -45,7 +47,7 @@ interface FloodMapViewProps {
   onGoToIntake: (draft?: IntakeDraft) => void;
 }
 
-const SEVERITY_PIN_COLORS: Record<
+const LIGHT_PIN_COLORS: Record<
   UrgencyLevel,
   { fill: string; border: string; text: string; halo: string }
 > = {
@@ -55,15 +57,37 @@ const SEVERITY_PIN_COLORS: Record<
   Low: { fill: '#E8F1EC', border: '#4A6B5D', text: '#2F5A45', halo: '#4A6B5D' },
 };
 
-function createClusterPinIcon(cluster: IncidentCluster, isSelected: boolean): L.DivIcon {
-  const palette = SEVERITY_PIN_COLORS[cluster.urgency];
+const DARK_PIN_COLORS: Record<
+  UrgencyLevel,
+  { fill: string; border: string; text: string; halo: string }
+> = {
+  Critical: { fill: '#2E201C', border: '#D17B62', text: '#F0F1EC', halo: '#D17B62' },
+  High: { fill: '#2B2417', border: '#D6A146', text: '#F0F1EC', halo: '#D6A146' },
+  Moderate: { fill: '#1E2930', border: '#91AFC0', text: '#F0F1EC', halo: '#91AFC0' },
+  Low: { fill: '#1F2D26', border: '#88A995', text: '#F0F1EC', halo: '#88A995' },
+};
+
+function createClusterPinIcon(
+  cluster: IncidentCluster,
+  isSelected: boolean,
+  theme: ResolvedTheme
+): L.DivIcon {
+  const isDark = theme === 'dark';
+  const palette = (isDark ? DARK_PIN_COLORS : LIGHT_PIN_COLORS)[cluster.urgency];
   const isDispatched = cluster.status === 'Approved / Dispatched';
   const hasContradiction =
     cluster.contradictions.length > 0 || cluster.status === 'Contradiction Flagged';
 
+  const selectedOuter = isDark ? '#F0F1EC' : '#1E2321';
+  const selectedBg = isDark ? '#F0F1EC' : '#1E2321';
+  const selectedText = isDark ? '#171B19' : '#FFFFFF';
+  const badgeSurface = isDark ? '#171B19' : '#FFFFFF';
+
   const containerStyle = isSelected
-    ? `box-shadow: 0 0 0 2px #1E2321, 0 0 0 6px rgba(74, 107, 93, 0.28), 0 4px 12px rgba(30,35,33,0.22); transform: scale(1.1);`
-    : `box-shadow: 0 2px 6px rgba(30,35,33,0.16);`;
+    ? `box-shadow: 0 0 0 2px ${selectedOuter}, 0 0 0 6px ${
+        isDark ? 'rgba(136, 169, 149, 0.34)' : 'rgba(74, 107, 93, 0.28)'
+      }, 0 4px 12px rgba(0,0,0,0.3); transform: scale(1.1);`
+    : `box-shadow: 0 2px 6px rgba(0,0,0,0.22);`;
 
   const countBadge =
     cluster.reports.length > 1
@@ -75,15 +99,15 @@ function createClusterPinIcon(cluster: IncidentCluster, isSelected: boolean): L.
           height:16px;
           padding:0 4px;
           border-radius:4px;
-          background:#1E2321;
-          color:#FFFFFF;
+          background:${isDark ? '#F0F1EC' : '#1E2321'};
+          color:${isDark ? '#171B19' : '#FFFFFF'};
           font-family:'JetBrains Mono', monospace;
           font-size:9px;
           font-weight:600;
           display:flex;
           align-items:center;
           justify-content:center;
-          border:1.5px solid #FFFFFF;
+          border:1.5px solid ${badgeSurface};
         ">${cluster.reports.length}</span>`
       : '';
 
@@ -95,7 +119,7 @@ function createClusterPinIcon(cluster: IncidentCluster, isSelected: boolean): L.
         width:12px;
         height:12px;
         border-radius:999px;
-        background:#B85D43;
+        background:${isDark ? '#D17B62' : '#B85D43'};
         color:#FFFFFF;
         font-family:'JetBrains Mono', monospace;
         font-size:8px;
@@ -103,7 +127,7 @@ function createClusterPinIcon(cluster: IncidentCluster, isSelected: boolean): L.
         display:flex;
         align-items:center;
         justify-content:center;
-        border:1.5px solid #FFFFFF;
+        border:1.5px solid ${badgeSurface};
       " title="Contradiction flagged">!</span>`
     : isDispatched
       ? `<span style="
@@ -113,8 +137,8 @@ function createClusterPinIcon(cluster: IncidentCluster, isSelected: boolean): L.
           width:11px;
           height:11px;
           border-radius:999px;
-          background:#5B7A8C;
-          border:1.5px solid #FFFFFF;
+          background:${isDark ? '#91AFC0' : '#5B7A8C'};
+          border:1.5px solid ${badgeSurface};
         " title="Approved / Dispatched"></span>`
       : '';
 
@@ -126,9 +150,9 @@ function createClusterPinIcon(cluster: IncidentCluster, isSelected: boolean): L.
         height:28px;
         padding:0 8px;
         border-radius:6px;
-        background:${isSelected ? '#1E2321' : palette.fill};
+        background:${isSelected ? selectedBg : palette.fill};
         border:2px solid ${palette.border};
-        color:${isSelected ? '#FFFFFF' : palette.text};
+        color:${isSelected ? selectedText : palette.text};
         font-family:'JetBrains Mono', monospace;
         font-size:11px;
         font-weight:600;
@@ -145,7 +169,7 @@ function createClusterPinIcon(cluster: IncidentCluster, isSelected: boolean): L.
       <div style="
         width:2px;
         height:7px;
-        background:${isSelected ? '#1E2321' : palette.border};
+        background:${isSelected ? selectedOuter : palette.border};
       "></div>
     </div>
   `;
@@ -185,7 +209,6 @@ const MapBehaviorController: React.FC<{
     onMapReady(map);
   }, [map, onMapReady]);
 
-  // Synchronize Leaflet dragging/touchZoom so mobile page scrolling is never hijacked when locked
   useEffect(() => {
     if (gestureInteractive) {
       map.dragging.enable();
@@ -198,7 +221,6 @@ const MapBehaviorController: React.FC<{
     }
   }, [gestureInteractive, map]);
 
-  // Keep Leaflet viewport aligned when container resizes, sidebars toggle, or mobile tabs switch
   useEffect(() => {
     const container = map.getContainer();
     const invalidate = () => map.invalidateSize({ animate: false });
@@ -220,7 +242,6 @@ const MapBehaviorController: React.FC<{
     };
   }, [layoutKey, map]);
 
-  // Automatic fitBounds on initial load or when new clusters arrive (leaves clearance under mobile top toolbar)
   useEffect(() => {
     if (clusters.length === 0) return;
 
@@ -238,7 +259,6 @@ const MapBehaviorController: React.FC<{
     }
   }, [clusters, isSmallViewport, map]);
 
-  // Smooth pan/zoom when user changes incident selection from Queue/Charts (avoid fighting direct Marker popup opening)
   useEffect(() => {
     if (!selected) return;
     if (
@@ -274,6 +294,8 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
     selectedClusterId,
     setSelectedClusterId,
   } = useFlood();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
 
   const [activeTab, setActiveTab] = useState<ListTab>('clusters');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
@@ -305,7 +327,6 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
     return () => window.removeEventListener('resize', checkViewport);
   }, []);
 
-  // Trigger map size recalculation when switching back to Map view on mobile/tablet
   useEffect(() => {
     if (mobileSection === 'map' && mapInstanceRef.current) {
       const timer = window.setTimeout(() => {
@@ -333,16 +354,18 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
     [sortedClusters, selectedClusterId]
   );
 
-  // Memoize Leaflet DivIcons so Marker DOM/Popups are never torn down by unrelated parent re-renders
   const clusterIcons = useMemo(() => {
     const map: Record<string, L.DivIcon> = {};
     for (const cluster of sortedClusters) {
-      map[cluster.id] = createClusterPinIcon(cluster, cluster.id === selectedCluster?.id);
+      map[cluster.id] = createClusterPinIcon(
+        cluster,
+        cluster.id === selectedCluster?.id,
+        resolvedTheme
+      );
     }
     return map;
-  }, [sortedClusters, selectedCluster?.id]);
+  }, [sortedClusters, selectedCluster?.id, resolvedTheme]);
 
-  // Scroll selected row into view smoothly when map marker is clicked
   useEffect(() => {
     if (!selectedClusterId || activeTab !== 'clusters') return;
     const el = rowRefs.current[selectedClusterId];
@@ -419,6 +442,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
   };
 
   const gestureInteractive = !isSmallViewport || mobilePanUnlocked;
+  const zoneColors = isDark ? DARK_PIN_COLORS : LIGHT_PIN_COLORS;
 
   return (
     <div>
@@ -441,15 +465,15 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
         onToggleAnalytics={handleToggleAnalytics}
       />
 
-      {/* MOBILE / TABLET (< lg) CLEAR MAP / LIST / INTEL VIEW SWITCHER */}
-      <div className="lg:hidden mb-2.5 flex items-center gap-1 bg-[#FFFFFF] border border-[#E6E2DA] p-1 rounded-md">
+      {/* MOBILE / TABLET (< lg) MAP / LIST / INTEL VIEW SWITCHER */}
+      <div className="lg:hidden mb-2.5 flex items-center gap-1 bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] p-1 rounded-md">
         <button
           type="button"
           onClick={() => setMobileSection('map')}
           className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-[11.5px] font-medium transition-colors cursor-pointer ${
             mobileSection === 'map'
-              ? 'bg-[#4A6B5D] text-[#FFFFFF]'
-              : 'text-[#5C6460] hover:text-[#1E2321]'
+              ? 'bg-[#4A6B5D] text-[#FFFFFF] dark:bg-[#88A995] dark:text-[#141916]'
+              : 'text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
           }`}
         >
           <MapIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.65} />
@@ -461,8 +485,8 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
           onClick={() => setMobileSection('list')}
           className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-[11.5px] font-medium transition-colors cursor-pointer ${
             mobileSection === 'list'
-              ? 'bg-[#4A6B5D] text-[#FFFFFF]'
-              : 'text-[#5C6460] hover:text-[#1E2321]'
+              ? 'bg-[#4A6B5D] text-[#FFFFFF] dark:bg-[#88A995] dark:text-[#141916]'
+              : 'text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
           }`}
         >
           <ListFilter className="w-3.5 h-3.5 shrink-0" strokeWidth={1.65} />
@@ -474,8 +498,8 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
           onClick={() => setMobileSection('intel')}
           className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-[11.5px] font-medium transition-colors cursor-pointer min-w-0 ${
             mobileSection === 'intel'
-              ? 'bg-[#4A6B5D] text-[#FFFFFF]'
-              : 'text-[#5C6460] hover:text-[#1E2321]'
+              ? 'bg-[#4A6B5D] text-[#FFFFFF] dark:bg-[#88A995] dark:text-[#141916]'
+              : 'text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
           }`}
         >
           <FileText className="w-3.5 h-3.5 shrink-0" strokeWidth={1.65} />
@@ -485,7 +509,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
         </button>
       </div>
 
-      {/* THREE-REGION COMMAND WORKSPACE: LEFT Queue | CENTRE ~58-60% Leaflet Map | RIGHT Intel Drawer */}
+      {/* THREE-REGION COMMAND WORKSPACE: LEFT Queue | CENTRE Leaflet Map | RIGHT Intel Drawer */}
       <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:h-[calc(100dvh-195px)] lg:min-h-[540px] lg:max-h-[760px]">
         {/* REGION 1 (LEFT): Compact Incident Priority Queue */}
         {(leftOpen || mobileSection === 'list') && (
@@ -493,19 +517,19 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
             aria-label="Incident Priority Queue"
             className={`${mobileSection === 'list' ? 'flex' : 'hidden'} ${
               leftOpen ? 'lg:flex' : 'lg:hidden'
-            } w-full lg:w-[240px] xl:w-[255px] 2xl:w-[275px] shrink-0 bg-[#FFFFFF] border border-[#E6E2DA] rounded-md overflow-hidden flex-col max-h-[520px] lg:max-h-none`}
+            } w-full lg:w-[240px] xl:w-[255px] 2xl:w-[275px] shrink-0 bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md overflow-hidden flex-col max-h-[520px] lg:max-h-none`}
           >
             {/* Queue Header & Tabs */}
-            <div className="px-3 pt-2.5 pb-2 border-b border-[#E6E2DA] bg-[#FAF8F4]/70 shrink-0 space-y-2">
+            <div className="px-3 pt-2.5 pb-2 border-b border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4]/70 dark:bg-[#1B211E] shrink-0 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex rounded border border-[#E6E2DA] bg-[#FFFFFF] p-0.5">
+                <div className="inline-flex rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] p-0.5">
                   <button
                     type="button"
                     onClick={() => setActiveTab('clusters')}
                     className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                       activeTab === 'clusters'
-                        ? 'bg-[#4A6B5D] text-[#FFFFFF]'
-                        : 'text-[#5C6460] hover:text-[#1E2321]'
+                        ? 'bg-[#4A6B5D] text-[#FFFFFF] dark:bg-[#88A995] dark:text-[#141916]'
+                        : 'text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
                     }`}
                   >
                     Priority Queue ({sortedClusters.length})
@@ -515,8 +539,8 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                     onClick={() => setActiveTab('unverified')}
                     className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                       activeTab === 'unverified'
-                        ? 'bg-[#FEF5E4] text-[#8F6114] font-semibold'
-                        : 'text-[#5C6460] hover:text-[#1E2321]'
+                        ? 'bg-[#FEF5E4] text-[#8F6114] dark:bg-[#2B2417] dark:text-[#E6B96C] font-semibold'
+                        : 'text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
                     }`}
                   >
                     Verify ({unverifiedReports.length})
@@ -527,7 +551,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                   type="button"
                   onClick={() => setLeftOpen(false)}
                   title="Collapse priority queue"
-                  className="hidden lg:inline-flex p-1 rounded text-[#5C6460] hover:text-[#1E2321] hover:bg-[#E6E2DA]/50 cursor-pointer"
+                  className="hidden lg:inline-flex p-1 rounded text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC] hover:bg-[#E6E2DA]/50 dark:hover:bg-[#343D37]/60 cursor-pointer"
                 >
                   <PanelLeftClose className="w-3.5 h-3.5" strokeWidth={1.65} />
                 </button>
@@ -538,7 +562,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                   {/* Compact Search */}
                   <div className="relative">
                     <Search
-                      className="w-3.5 h-3.5 text-[#848B87] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      className="w-3.5 h-3.5 text-[#848B87] dark:text-[#7C8780] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
                       strokeWidth={1.65}
                     />
                     <input
@@ -547,14 +571,14 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Filter ID, ward, landmark..."
                       aria-label="Filter incidents"
-                      className="w-full rounded border border-[#E6E2DA] bg-[#FFFFFF] pl-8 pr-7 py-1 text-[11.5px] text-[#1E2321] placeholder:text-[#848B87] focus:outline-none focus:border-[#4A6B5D]"
+                      className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#171B19] pl-8 pr-7 py-1 text-[11.5px] text-[#1E2321] dark:text-[#F0F1EC] placeholder:text-[#848B87] dark:placeholder:text-[#7C8780] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#88A995]"
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
                         aria-label="Clear filter"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#848B87] hover:text-[#1E2321] cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#848B87] hover:text-[#1E2321] dark:hover:text-[#F0F1EC] cursor-pointer"
                       >
                         <X className="w-3 h-3" strokeWidth={1.75} />
                       </button>
@@ -578,8 +602,8 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                         onClick={() => setStatusFilter(filter.id)}
                         className={`px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
                           statusFilter === filter.id
-                            ? 'bg-[#1E2321] text-[#FFFFFF] border-[#1E2321]'
-                            : 'bg-[#FFFFFF] text-[#5C6460] border-[#E6E2DA] hover:text-[#1E2321]'
+                            ? 'bg-[#1E2321] text-[#FFFFFF] border-[#1E2321] dark:bg-[#F0F1EC] dark:text-[#171B19] dark:border-[#F0F1EC]'
+                            : 'bg-[#FFFFFF] dark:bg-[#171B19] text-[#5C6460] dark:text-[#A6B0A9] border-[#E6E2DA] dark:border-[#343D37] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
                         }`}
                       >
                         {filter.label}
@@ -589,7 +613,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setUrgencyFilter('ALL')}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium border border-[#4A6B5D]/40 bg-[#E8F1EC] text-[#2F5A45] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded text-[10px] font-medium border border-[#4A6B5D]/40 dark:border-[#88A995]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] text-[#2F5A45] dark:text-[#9CC0AA] cursor-pointer"
                       >
                         {urgencyFilter} ×
                       </button>
@@ -600,14 +624,14 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
             </div>
 
             {/* Scrollable Queue Body */}
-            <div className="flex-1 overflow-y-auto civic-scroll divide-y divide-[#E6E2DA]">
+            <div className="flex-1 overflow-y-auto civic-scroll divide-y divide-[#E6E2DA] dark:divide-[#343D37]">
               {activeTab === 'clusters' ? (
                 filteredClusters.length === 0 ? (
                   <div className="p-6 text-center">
-                    <p className="text-xs font-medium text-[#1E2321]">
+                    <p className="text-xs font-medium text-[#1E2321] dark:text-[#F0F1EC]">
                       No incidents match filters
                     </p>
-                    <p className="text-[11px] text-[#5C6460] mt-1">
+                    <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] mt-1">
                       Clear active filters to view all priority incidents.
                     </p>
                     <button
@@ -617,7 +641,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                         setUrgencyFilter('ALL');
                         setSearchQuery('');
                       }}
-                      className="mt-2.5 px-2.5 py-1 rounded border border-[#E6E2DA] text-[11px] font-medium text-[#1E2321] hover:bg-[#FAF8F4] cursor-pointer"
+                      className="mt-2.5 px-2.5 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] text-[11px] font-medium text-[#1E2321] dark:text-[#F0F1EC] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] cursor-pointer"
                     >
                       Reset Filters
                     </button>
@@ -637,19 +661,19 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                         }}
                         type="button"
                         onClick={() => handleSelectCluster(cluster.id, isSmallViewport)}
-                        className={`w-full text-left px-3 py-2.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4A6B5D] cursor-pointer border-l-[3px] ${
+                        className={`w-full text-left px-3 py-2.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#4A6B5D] dark:focus-visible:ring-[#88A995] cursor-pointer border-l-[3px] ${
                           isSelected
-                            ? 'bg-[#FAF8F4] border-l-[#4A6B5D]'
-                            : 'bg-[#FFFFFF] hover:bg-[#FAF8F4]/70 border-l-transparent'
+                            ? 'bg-[#FAF8F4] dark:bg-[#1B211E] border-l-[#4A6B5D] dark:border-l-[#88A995]'
+                            : 'bg-[#FFFFFF] dark:bg-[#222925] hover:bg-[#FAF8F4]/70 dark:hover:bg-[#28302B] border-l-transparent'
                         }`}
                       >
                         {/* Row 1: Rank + ID + Severity + Reliability */}
                         <div className="flex items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-mono-tech text-[10px] font-semibold text-[#848B87]">
+                            <span className="font-mono-tech text-[10px] font-semibold text-[#848B87] dark:text-[#7C8780]">
                               #{String(idx + 1).padStart(2, '0')}
                             </span>
-                            <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321]">
+                            <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                               {cluster.id}
                             </span>
                             <SeverityBadge urgency={cluster.urgency} size="xs" />
@@ -659,10 +683,10 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                               title="Reliability Score"
                               className={`font-mono-tech text-[11px] font-semibold ${
                                 cluster.reliabilityScore >= 75
-                                  ? 'text-[#2F5A45]'
+                                  ? 'text-[#2F5A45] dark:text-[#88A995]'
                                   : cluster.reliabilityScore >= 55
-                                    ? 'text-[#8F6114]'
-                                    : 'text-[#B85D43]'
+                                    ? 'text-[#8F6114] dark:text-[#E6B96C]'
+                                    : 'text-[#B85D43] dark:text-[#D17B62]'
                               }`}
                             >
                               {cluster.reliabilityScore}
@@ -671,35 +695,41 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                         </div>
 
                         {/* Row 2: Title + Neighborhood */}
-                        <h3 className="mt-1 text-[12.5px] font-semibold text-[#1E2321] leading-snug line-clamp-2">
+                        <h3 className="mt-1 text-[12.5px] font-semibold text-[#1E2321] dark:text-[#F0F1EC] leading-snug line-clamp-2">
                           {cluster.title}
                         </h3>
-                        <p className="mt-0.5 text-[10.5px] text-[#5C6460] truncate">
+                        <p className="mt-0.5 text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9] truncate">
                           {cluster.neighborhood} — {cluster.landmark}
                         </p>
 
                         {/* Row 3: Status + Micro Counts */}
                         <div className="mt-2 flex items-center justify-between gap-1.5">
                           <StatusBadge status={cluster.status} size="xs" />
-                          <div className="flex items-center gap-2 text-[10.5px] font-mono-tech text-[#5C6460] shrink-0">
+                          <div className="flex items-center gap-2 text-[10.5px] font-mono-tech text-[#5C6460] dark:text-[#A6B0A9] shrink-0">
                             <span className="inline-flex items-center gap-0.5" title="Merged reports">
                               <Layers className="w-2.5 h-2.5" strokeWidth={1.65} />
                               {cluster.reports.length}
                             </span>
-                            <span className="inline-flex items-center gap-0.5 text-[#1E2321]" title="People at risk">
-                              <Users className="w-2.5 h-2.5 text-[#5B7A8C]" strokeWidth={1.65} />
+                            <span
+                              className="inline-flex items-center gap-0.5 text-[#1E2321] dark:text-[#F0F1EC]"
+                              title="People at risk"
+                            >
+                              <Users
+                                className="w-2.5 h-2.5 text-[#5B7A8C] dark:text-[#91AFC0]"
+                                strokeWidth={1.65}
+                              />
                               {cluster.peopleAtRisk}
                             </span>
                             {hasContradiction && (
                               <AlertTriangle
-                                className="w-3 h-3 text-[#B85D43]"
+                                className="w-3 h-3 text-[#B85D43] dark:text-[#D17B62]"
                                 strokeWidth={1.8}
                                 aria-label="Contradiction flagged"
                               />
                             )}
                             {cluster.missingInfo.length > 0 && !hasContradiction && (
                               <HelpCircle
-                                className="w-3 h-3 text-[#C18A32]"
+                                className="w-3 h-3 text-[#C18A32] dark:text-[#D6A146]"
                                 strokeWidth={1.8}
                                 aria-label="Missing information"
                               />
@@ -712,37 +742,45 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                 )
               ) : unverifiedReports.length === 0 ? (
                 <div className="p-6 text-center">
-                  <p className="text-xs font-medium text-[#1E2321]">
+                  <p className="text-xs font-medium text-[#1E2321] dark:text-[#F0F1EC]">
                     Verification lane clear
                   </p>
-                  <p className="text-[11px] text-[#5C6460] mt-1">
+                  <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] mt-1">
                     All incoming calls have verifiable Hyderabad coordinates.
                   </p>
                 </div>
               ) : (
-                <div className="divide-y divide-[#E6E2DA]">
-                  <div className="px-3 py-2 bg-[#FEF5E4]/60 text-[10.5px] text-[#8F6114]">
+                <div className="divide-y divide-[#E6E2DA] dark:divide-[#343D37]">
+                  <div className="px-3 py-2 bg-[#FEF5E4]/60 dark:bg-[#2B2417] text-[10.5px] text-[#8F6114] dark:text-[#E6B96C]">
                     Location-less reports held out of map pins to avoid coordinate hallucination.
                   </div>
                   {unverifiedReports.map((item) => (
-                    <div key={item.id} className="p-3 bg-[#FFFFFF] space-y-1.5">
+                    <div key={item.id} className="p-3 bg-[#FFFFFF] dark:bg-[#222925] space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321]">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                             {item.id}
                           </span>
                           <SeverityBadge urgency={item.urgency} size="xs" />
+                          {item.channel === 'Citizen Web Portal' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[10px] text-[#1E2321] dark:text-[#F0F1EC]">
+                              <Globe className="w-2.5 h-2.5 text-[#4A6B5D] dark:text-[#88A995]" strokeWidth={1.65} />
+                              Portal
+                            </span>
+                          )}
                         </div>
-                        <span className="font-mono-tech text-[10px] text-[#5C6460]">
+                        <span className="font-mono-tech text-[10px] text-[#5C6460] dark:text-[#A6B0A9]">
                           {item.timestamp}
                         </span>
                       </div>
-                      <p className="text-[11.5px] text-[#1E2321] leading-snug">{item.text}</p>
+                      <p className="text-[11.5px] text-[#1E2321] dark:text-[#F0F1EC] leading-snug">
+                        {item.text}
+                      </p>
                       <div className="flex flex-wrap gap-1">
                         {item.missingInfo.map((m, i) => (
                           <span
                             key={i}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#FAF8F4] border border-[#E6E2DA] text-[10px] text-[#8F6114]"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#FAF8F4] dark:bg-[#171B19] border border-[#E6E2DA] dark:border-[#343D37] text-[10px] text-[#8F6114] dark:text-[#E6B96C]"
                           >
                             <MessageSquareWarning className="w-2.5 h-2.5" strokeWidth={1.65} />
                             {m}
@@ -752,7 +790,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleInvestigateUnverified(item)}
-                        className="w-full mt-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-[#4A6B5D]/35 bg-[#E8F1EC] hover:bg-[#dcebe2] text-[#2F5A45] text-[10.5px] font-medium transition-colors cursor-pointer"
+                        className="w-full mt-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-[#4A6B5D]/35 dark:border-[#88A995]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] hover:bg-[#dcebe2] dark:hover:bg-[#27382F] text-[#2F5A45] dark:text-[#9CC0AA] text-[10.5px] font-medium transition-colors cursor-pointer"
                       >
                         <Sparkles className="w-3 h-3" strokeWidth={1.65} />
                         <span>Enrich &amp; Re-Triage in Intake</span>
@@ -765,14 +803,14 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
           </aside>
         )}
 
-        {/* REGION 2 (CENTRE ~58-60%): Large Interactive Leaflet Geospatial Map */}
+        {/* REGION 2 (CENTRE): Large Interactive Leaflet Geospatial Map */}
         <div
           className={`${
             mobileSection === 'map' ? 'flex flex-col' : 'hidden'
           } lg:flex lg:flex-col w-full lg:w-auto lg:flex-1 min-w-0 shrink-0 lg:shrink gap-2 lg:gap-0`}
         >
           <div
-            className={`relative w-full h-[400px] sm:h-[460px] md:h-[500px] lg:h-full bg-[#FFFFFF] border border-[#E6E2DA] rounded-md overflow-hidden ${
+            className={`relative w-full h-[400px] sm:h-[460px] md:h-[500px] lg:h-full bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md overflow-hidden ${
               !gestureInteractive ? 'leaflet-scroll-safe' : ''
             }`}
           >
@@ -806,20 +844,20 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
               {/* Spatial Severity & Exposure Impact Zones */}
               {showImpactZones &&
                 sortedClusters.map((cluster) => {
-                  const palette = SEVERITY_PIN_COLORS[cluster.urgency];
+                  const palette = zoneColors[cluster.urgency];
                   const isSelected = cluster.id === selectedCluster?.id;
                   const radiusMeters = 240 + Math.min(25, cluster.peopleAtRisk) * 26;
                   return (
                     <Circle
-                      key={`zone-${cluster.id}`}
+                      key={`zone-${cluster.id}-${resolvedTheme}`}
                       center={[cluster.coords.lat, cluster.coords.lng]}
                       radius={isSelected ? radiusMeters * 1.25 : radiusMeters}
                       pathOptions={{
-                        color: isSelected ? '#1E2321' : palette.halo,
+                        color: isSelected ? (isDark ? '#F0F1EC' : '#1E2321') : palette.halo,
                         weight: isSelected ? 1.5 : 1,
                         dashArray: isSelected ? '4 4' : undefined,
                         fillColor: palette.halo,
-                        fillOpacity: isSelected ? 0.16 : 0.08,
+                        fillOpacity: isSelected ? (isDark ? 0.24 : 0.16) : isDark ? 0.14 : 0.08,
                       }}
                       eventHandlers={{
                         click: () => handleSelectCluster(cluster.id, false),
@@ -850,20 +888,20 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                     >
                       <div className="min-w-[215px]">
                         <div className="flex items-center justify-between gap-2 mb-1 pr-5">
-                          <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321]">
+                          <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                             {cluster.id}
                           </span>
                           <SeverityBadge urgency={cluster.urgency} size="xs" />
                         </div>
-                        <p className="text-xs font-semibold text-[#1E2321] leading-snug mb-1">
+                        <p className="text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC] leading-snug mb-1">
                           {cluster.title}
                         </p>
-                        <div className="flex items-center gap-2 text-[10.5px] text-[#5C6460] mb-2">
+                        <div className="flex items-center gap-2 text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9] mb-2">
                           <span>{cluster.peopleAtRisk} at risk</span>
                           <span>•</span>
                           <span>{cluster.reports.length} reports</span>
                           <span>•</span>
-                          <span className="font-mono-tech font-semibold text-[#1E2321]">
+                          <span className="font-mono-tech font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                             {cluster.reliabilityScore}/100
                           </span>
                         </div>
@@ -874,7 +912,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setMobileSection('intel')}
-                                className="px-2 py-1 rounded border border-[#E6E2DA] bg-[#FAF8F4] text-[#1E2321] text-[10.5px] font-medium cursor-pointer"
+                                className="px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[#1E2321] dark:text-[#F0F1EC] text-[10.5px] font-medium cursor-pointer"
                               >
                                 Intel
                               </button>
@@ -882,7 +920,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onGoToDispatch(cluster.id)}
-                              className="px-2 py-1 rounded bg-[#4A6B5D] hover:bg-[#3B564A] text-[#FFFFFF] text-[10.5px] font-medium cursor-pointer"
+                              className="px-2 py-1 rounded bg-[#4A6B5D] hover:bg-[#3B564A] text-[#FFFFFF] dark:bg-[#88A995] dark:hover:bg-[#769783] dark:text-[#141916] text-[10.5px] font-medium cursor-pointer"
                             >
                               Dispatch →
                             </button>
@@ -895,21 +933,24 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
               })}
             </MapContainer>
 
-            {/* Top-Left Map Bar: Sidebar Toggles + Basemap Selector + Impact Zones + Mobile Pan Lock */}
+            {/* Top-Left Map Bar */}
             <div className="absolute top-2.5 left-2.5 z-20 flex flex-wrap items-center gap-1.5 max-w-[calc(100%-64px)]">
               {!leftOpen && (
                 <button
                   type="button"
                   onClick={() => setLeftOpen(true)}
                   title="Expand Priority Queue"
-                  className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#FAF8F4] text-[11px] font-medium text-[#1E2321] shadow-[0_1px_2px_rgba(30,35,33,0.06)] cursor-pointer"
+                  className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] text-[11px] font-medium text-[#1E2321] dark:text-[#F0F1EC] shadow-[0_1px_2px_rgba(0,0,0,0.1)] cursor-pointer"
                 >
-                  <PanelLeftOpen className="w-3.5 h-3.5 text-[#4A6B5D]" strokeWidth={1.65} />
+                  <PanelLeftOpen
+                    className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995]"
+                    strokeWidth={1.65}
+                  />
                   <span>Queue</span>
                 </button>
               )}
 
-              <div className="inline-flex rounded border border-[#E6E2DA] bg-[#FFFFFF] p-0.5 shadow-[0_1px_2px_rgba(30,35,33,0.06)]">
+              <div className="inline-flex rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] p-0.5 shadow-[0_1px_2px_rgba(0,0,0,0.1)]">
                 {(['civic', 'street', 'topo'] as const).map((kind) => (
                   <button
                     key={kind}
@@ -917,8 +958,8 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                     onClick={() => setPreferredProvider(kind)}
                     className={`px-1.5 sm:px-2 py-1 rounded text-[10px] sm:text-[10.5px] font-medium transition-colors cursor-pointer ${
                       activeProvider === kind
-                        ? 'bg-[#4A6B5D] text-[#FFFFFF]'
-                        : 'text-[#5C6460] hover:text-[#1E2321]'
+                        ? 'bg-[#4A6B5D] text-[#FFFFFF] dark:bg-[#88A995] dark:text-[#141916]'
+                        : 'text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
                     }`}
                   >
                     {BASEMAP_LABELS[kind]}
@@ -929,15 +970,17 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowImpactZones((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] sm:text-[10.5px] font-medium shadow-[0_1px_2px_rgba(30,35,33,0.06)] transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] sm:text-[10.5px] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.1)] transition-colors cursor-pointer ${
                   showImpactZones
-                    ? 'bg-[#FFFFFF] border-[#4A6B5D]/40 text-[#2F5A45]'
-                    : 'bg-[#FFFFFF] border-[#E6E2DA] text-[#5C6460]'
+                    ? 'bg-[#FFFFFF] dark:bg-[#222925] border-[#4A6B5D]/40 dark:border-[#88A995]/50 text-[#2F5A45] dark:text-[#9CC0AA]'
+                    : 'bg-[#FFFFFF] dark:bg-[#222925] border-[#E6E2DA] dark:border-[#343D37] text-[#5C6460] dark:text-[#A6B0A9]'
                 }`}
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    showImpactZones ? 'bg-[#4A6B5D]' : 'bg-[#D3CEC3]'
+                    showImpactZones
+                      ? 'bg-[#4A6B5D] dark:bg-[#88A995]'
+                      : 'bg-[#D3CEC3] dark:bg-[#46534A]'
                   }`}
                 />
                 <span>Zones</span>
@@ -952,21 +995,24 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                     ? 'Lock map pan so page scrolling stays unobstructed'
                     : 'Unlock touch panning on map'
                 }
-                className={`lg:hidden inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-medium shadow-[0_1px_2px_rgba(30,35,33,0.06)] cursor-pointer ${
+                className={`lg:hidden inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.1)] cursor-pointer ${
                   mobilePanUnlocked
-                    ? 'bg-[#4A6B5D] border-[#4A6B5D] text-[#FFFFFF]'
-                    : 'bg-[#FFFFFF] border-[#E6E2DA] text-[#1E2321]'
+                    ? 'bg-[#4A6B5D] border-[#4A6B5D] text-[#FFFFFF] dark:bg-[#88A995] dark:border-[#88A995] dark:text-[#141916]'
+                    : 'bg-[#FFFFFF] dark:bg-[#222925] border-[#E6E2DA] dark:border-[#343D37] text-[#1E2321] dark:text-[#F0F1EC]'
                 }`}
               >
                 {mobilePanUnlocked ? (
                   <>
                     <Hand className="w-3 h-3 shrink-0" strokeWidth={1.65} />
-                    <span className="text-[#FFFFFF]">Pan Active</span>
+                    <span>Pan Active</span>
                   </>
                 ) : (
                   <>
-                    <Lock className="w-3 h-3 text-[#4A6B5D] shrink-0" strokeWidth={1.65} />
-                    <span className="text-[#1E2321]">Pan Locked</span>
+                    <Lock
+                      className="w-3 h-3 text-[#4A6B5D] dark:text-[#88A995] shrink-0"
+                      strokeWidth={1.65}
+                    />
+                    <span>Pan Locked</span>
                   </>
                 )}
               </button>
@@ -979,19 +1025,22 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                   type="button"
                   onClick={() => setRightOpen(true)}
                   title="Expand Intelligence Panel"
-                  className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E6E2DA] bg-[#FFFFFF] hover:bg-[#FAF8F4] text-[11px] font-medium text-[#1E2321] shadow-[0_1px_2px_rgba(30,35,33,0.06)] cursor-pointer"
+                  className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] text-[11px] font-medium text-[#1E2321] dark:text-[#F0F1EC] shadow-[0_1px_2px_rgba(0,0,0,0.1)] cursor-pointer"
                 >
-                  <PanelRightOpen className="w-3.5 h-3.5 text-[#4A6B5D]" strokeWidth={1.65} />
+                  <PanelRightOpen
+                    className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995]"
+                    strokeWidth={1.65}
+                  />
                   <span>Intelligence</span>
                 </button>
               )}
 
-              <div className="bg-[#FFFFFF] border border-[#E6E2DA] rounded shadow-[0_1px_2px_rgba(30,35,33,0.06)] overflow-hidden flex flex-col">
+              <div className="bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded shadow-[0_1px_2px_rgba(0,0,0,0.1)] overflow-hidden flex flex-col">
                 <button
                   type="button"
                   aria-label="Zoom in"
                   onClick={() => mapInstanceRef.current?.zoomIn()}
-                  className="p-1.5 text-[#1E2321] hover:bg-[#FAF8F4] border-b border-[#E6E2DA] transition-colors cursor-pointer"
+                  className="p-1.5 text-[#1E2321] dark:text-[#F0F1EC] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] border-b border-[#E6E2DA] dark:border-[#343D37] transition-colors cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
@@ -999,7 +1048,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                   type="button"
                   aria-label="Zoom out"
                   onClick={() => mapInstanceRef.current?.zoomOut()}
-                  className="p-1.5 text-[#1E2321] hover:bg-[#FAF8F4] border-b border-[#E6E2DA] transition-colors cursor-pointer"
+                  className="p-1.5 text-[#1E2321] dark:text-[#F0F1EC] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] border-b border-[#E6E2DA] dark:border-[#343D37] transition-colors cursor-pointer"
                 >
                   <Minus className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
@@ -1008,7 +1057,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                   aria-label="Focus selected incident"
                   title="Focus selected incident"
                   onClick={handleFocusSelected}
-                  className="p-1.5 text-[#4A6B5D] hover:bg-[#FAF8F4] border-b border-[#E6E2DA] transition-colors cursor-pointer"
+                  className="p-1.5 text-[#4A6B5D] dark:text-[#88A995] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] border-b border-[#E6E2DA] dark:border-[#343D37] transition-colors cursor-pointer"
                 >
                   <Crosshair className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
@@ -1017,7 +1066,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                   aria-label="Fit all incident clusters"
                   title="Fit all incident clusters"
                   onClick={handleFitAll}
-                  className="p-1.5 text-[#1E2321] hover:bg-[#FAF8F4] transition-colors cursor-pointer"
+                  className="p-1.5 text-[#1E2321] dark:text-[#F0F1EC] hover:bg-[#FAF8F4] dark:hover:bg-[#28302B] transition-colors cursor-pointer"
                 >
                   <Maximize2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
@@ -1025,63 +1074,66 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
             </div>
 
             {/* Bottom-Left Compact GIS Legend */}
-            <div className="hidden sm:block absolute bottom-2.5 left-2.5 z-20 bg-[#FFFFFF] border border-[#E6E2DA] rounded px-3 py-2 shadow-[0_1px_3px_rgba(30,35,33,0.06)] max-w-[275px]">
+            <div className="hidden sm:block absolute bottom-2.5 left-2.5 z-20 bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded px-3 py-2 shadow-[0_1px_3px_rgba(0,0,0,0.12)] max-w-[275px]">
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#1E2321]">
-                  <MapPin className="w-3 h-3 text-[#4A6B5D]" strokeWidth={1.75} />
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                  <MapPin
+                    className="w-3 h-3 text-[#4A6B5D] dark:text-[#88A995]"
+                    strokeWidth={1.75}
+                  />
                   Severity &amp; Reliability
                 </span>
-                <span className="font-mono-tech text-[9.5px] text-[#5C6460]">
+                <span className="font-mono-tech text-[9.5px] text-[#5C6460] dark:text-[#A6B0A9]">
                   {BASEMAP_LABELS[activeProvider]}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-[#5C6460]">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-[#5C6460] dark:text-[#A6B0A9]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[#F8ECE8] border border-[#B85D43]" />
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#F8ECE8] dark:bg-[#2E201C] border border-[#B85D43] dark:border-[#D17B62]" />
                   Critical
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[#FEF5E4] border border-[#C18A32]" />
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#FEF5E4] dark:bg-[#2B2417] border border-[#C18A32] dark:border-[#D6A146]" />
                   High
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[#EBF0F4] border border-[#5B7A8C]" />
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#EBF0F4] dark:bg-[#1E2930] border border-[#5B7A8C] dark:border-[#91AFC0]" />
                   Moderate
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[#E8F1EC] border border-[#4A6B5D]" />
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#E8F1EC] dark:bg-[#1F2D26] border border-[#4A6B5D] dark:border-[#88A995]" />
                   Low
                 </span>
               </div>
-              <div className="mt-1.5 pt-1 border-t border-[#E6E2DA] flex flex-wrap items-center gap-2 text-[9.5px] text-[#5C6460]">
+              <div className="mt-1.5 pt-1 border-t border-[#E6E2DA] dark:border-[#343D37] flex flex-wrap items-center gap-2 text-[9.5px] text-[#5C6460] dark:text-[#A6B0A9]">
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-sm bg-[#1E2321]" /> Selected
+                  <span className="w-2 h-2 rounded-sm bg-[#1E2321] dark:bg-[#F0F1EC]" /> Selected
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-[#B85D43]" /> Conflict
+                  <span className="w-2 h-2 rounded-full bg-[#B85D43] dark:bg-[#D17B62]" /> Conflict
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-[#5B7A8C]" /> Dispatched
+                  <span className="w-2 h-2 rounded-full bg-[#5B7A8C] dark:bg-[#91AFC0]" /> Dispatched
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Mobile/Tablet Selected Incident Quick Summary Bar below Map (keeps critical info visible without scrolling) */}
+          {/* Mobile/Tablet Selected Incident Quick Summary Bar below Map */}
           {selectedCluster && (
-            <div className="lg:hidden bg-[#FFFFFF] border border-[#E6E2DA] rounded-md p-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="lg:hidden bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md p-3 flex flex-wrap items-center justify-between gap-2.5">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                  <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321]">
+                  <span className="font-mono-tech text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
                     {selectedCluster.id}
                   </span>
                   <SeverityBadge urgency={selectedCluster.urgency} size="xs" />
                   <StatusBadge status={selectedCluster.status} size="xs" />
                 </div>
-                <p className="text-xs font-semibold text-[#1E2321] truncate">
+                <p className="text-xs font-semibold text-[#1E2321] dark:text-[#F0F1EC] truncate">
                   {selectedCluster.title}
                 </p>
-                <p className="text-[10.5px] text-[#5C6460] font-mono-tech">
+                <p className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9] font-mono-tech">
                   P:{selectedCluster.priorityScore} • Rel:{selectedCluster.reliabilityScore}/100 •{' '}
                   {selectedCluster.peopleAtRisk} at risk
                 </p>
@@ -1090,7 +1142,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setMobileSection('intel')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#E6E2DA] bg-[#FAF8F4] text-[#1E2321] text-[11px] font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[#1E2321] dark:text-[#F0F1EC] text-[11px] font-medium cursor-pointer"
                 >
                   <span>Full Intel</span>
                   <ArrowRight className="w-3 h-3" strokeWidth={1.65} />
@@ -1098,7 +1150,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onGoToDispatch(selectedCluster.id)}
-                  className="px-2.5 py-1.5 rounded bg-[#4A6B5D] text-[#FFFFFF] text-[11px] font-medium cursor-pointer"
+                  className="px-2.5 py-1.5 rounded bg-[#4A6B5D] text-[#FFFFFF] dark:bg-[#88A995] dark:text-[#141916] text-[11px] font-medium cursor-pointer"
                 >
                   Dispatch
                 </button>
@@ -1113,7 +1165,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
             aria-label="Context-Sensitive Incident Intelligence"
             className={`${mobileSection === 'intel' ? 'block' : 'hidden'} ${
               rightOpen ? 'lg:block' : 'lg:hidden'
-            } w-full lg:w-[275px] xl:w-[288px] 2xl:w-[315px] shrink-0 border border-[#E6E2DA] rounded-md overflow-hidden`}
+            } w-full lg:w-[275px] xl:w-[288px] 2xl:w-[315px] shrink-0 border border-[#E6E2DA] dark:border-[#343D37] rounded-md overflow-hidden`}
           >
             <IncidentIntelligencePanel
               cluster={selectedCluster}

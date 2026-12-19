@@ -5,6 +5,7 @@ import { Footer } from './components/Footer';
 import { Navbar, type AppView } from './components/Navbar';
 import { ReportIntakeView } from './components/ReportIntakeView';
 import { FloodProvider, useFlood } from './context/FloodContext';
+import { ThemeProvider } from './context/ThemeContext';
 import type { IntakeDraft } from './types/flood';
 
 const FloodNightShell: React.FC = () => {
@@ -35,7 +36,7 @@ const FloodNightShell: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#FAF8F4] text-[#1E2321] safe-bottom">
+    <div className="min-h-[100dvh] flex flex-col bg-[#FAF8F4] dark:bg-[#171B19] text-[#1E2321] dark:text-[#F0F1EC] safe-bottom">
       <Navbar
         activeView={activeView}
         onSelectView={setActiveView}
@@ -74,9 +75,11 @@ const FloodNightShell: React.FC = () => {
 
 export function App() {
   return (
-    <FloodProvider>
-      <FloodNightShell />
-    </FloodProvider>
+    <ThemeProvider>
+      <FloodProvider>
+        <FloodNightShell />
+      </FloodProvider>
+    </ThemeProvider>
   );
 }
 

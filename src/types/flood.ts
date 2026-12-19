@@ -1,4 +1,9 @@
-export type ReportChannel = 'WhatsApp' | 'Phone Call' | 'Social Media' | 'Helpline';
+export type ReportChannel =
+  | 'WhatsApp'
+  | 'Phone Call'
+  | 'Social Media'
+  | 'Helpline'
+  | 'Citizen Web Portal';
 
 export type ClusterStatus =
   | 'High Reliability'
@@ -131,6 +136,7 @@ export interface TriageRequestPayload {
   text: string;
   reporterLabel?: string;
   locationHint?: string;
+  submittedCoords?: Coordinates;
   hasEvidenceImage?: boolean;
   existingClusters: ClusterSummaryForAI[];
 }
