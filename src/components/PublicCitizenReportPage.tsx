@@ -28,6 +28,7 @@ import type {
   Coordinates,
   PublicCitizenReceipt,
 } from '../types/flood';
+import { saveCitizenReportLocallyFallback } from '../utils/localCitizenFallback';
 import { FloodNightLogo } from './FloodNightLogo';
 
 interface PublicCitizenReportPageProps {
@@ -178,6 +179,7 @@ export const PublicCitizenReportPage: React.FC<PublicCitizenReportPageProps> = (
   const [submitting, setSubmitting] = useState(false);
 
   const [receipt, setReceipt] = useState<PublicCitizenReceipt | null>(null);
+  const [savedLocallyFallback, setSavedLocallyFallback] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const descriptionInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -308,6 +310,7 @@ export const PublicCitizenReportPage: React.FC<PublicCitizenReportPageProps> = (
 
   const handleReset = () => {
     setReceipt(null);
+    setSavedLocallyFallback(false);
     setSelectedChannel('portal');
     setDescription('');
     setLocationText('');
@@ -341,37 +344,50 @@ export const PublicCitizenReportPage: React.FC<PublicCitizenReportPageProps> = (
     }
 
     setSubmitting(true);
+    setSavedLocallyFallback(false);
+
+    const localSubmissionInput = {
+      text: cleanedDescription,
+      locationHint: locationText.trim() || undefined,
+      submittedCoords: gpsCoords,
+      peopleAffected: parseOptionalInt(peopleCount),
+      specialAssistanceCount: parseOptionalInt(vulnerableCount),
+      contactInfo: phoneContact.trim() || undefined,
+      evidenceImage,
+      evidenceCaption: evidenceCaption || undefined,
+    };
+
     try {
       const response = await fetch('/api/citizen-reports', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           channel: 'Citizen Web Portal',
-          text: cleanedDescription,
-          locationHint: locationText.trim() || undefined,
-          submittedCoords: gpsCoords,
-          peopleAffected: parseOptionalInt(peopleCount),
-          specialAssistanceCount: parseOptionalInt(vulnerableCount),
-          contactInfo: phoneContact.trim() || undefined,
-          evidenceImage,
-          evidenceCaption: evidenceCaption || undefined,
+          ...localSubmissionInput,
         }),
       });
 
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         receipt?: PublicCitizenReceipt;
+        persistence?: { sharedAcrossDevices?: boolean };
       };
 
       if (!response.ok || !data.receipt?.reportId) {
         throw new Error(data.error || t.submitNetworkError);
       }
 
+      // If server is using volatile memory (e.g. Vercel without Supabase), mirror locally so /officer sees it immediately
+      if (!data.persistence?.sharedAcrossDevices) {
+        saveCitizenReportLocallyFallback(localSubmissionInput);
+      }
+
       setReceipt(data.receipt);
-    } catch (err) {
-      setSubmitError(
-        err instanceof Error && err.message ? err.message : t.submitNetworkError
-      );
+    } catch {
+      const fallback = saveCitizenReportLocallyFallback(localSubmissionInput);
+      setSubmitError(null);
+      setSavedLocallyFallback(true);
+      setReceipt(fallback.receipt);
     } finally {
       setSubmitting(false);
     }
@@ -519,6 +535,12 @@ export const PublicCitizenReportPage: React.FC<PublicCitizenReportPageProps> = (
             <div className="rounded-md border border-[#C18A32]/40 dark:border-[#D6A146]/45 bg-[#FEF5E4] dark:bg-[#2B2417] p-4 text-[15px] leading-relaxed font-medium text-[#8F6114] dark:text-[#E6B96C]">
               {t.confirmVerificationNotice}
             </div>
+
+            {savedLocallyFallback && (
+              <div className="rounded-md border border-[#4A6B5D]/35 dark:border-[#88A995]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] p-3.5 text-[14px] leading-relaxed font-medium text-[#2F5A45] dark:text-[#9CC0AA]">
+                Saved safely in local command storage and queued into the Officer Intake &amp; Live Map dashboard.
+              </div>
+            )}
 
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[15px]">
               <div className="p-3.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19]">

@@ -5,7 +5,7 @@ import type {
   PersistedFloodState,
   ReportVerificationStatus,
   TrustSignals,
-} from '../types/flood';
+} from '../types/flood.js';
 
 const STOP_WORDS = new Set([
   'the',

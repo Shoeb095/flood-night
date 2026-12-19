@@ -4,7 +4,7 @@ import type {
   IncidentCluster,
   RescueUnit,
   UrgencyLevel,
-} from '../types/flood';
+} from '../types/flood.js';
 
 const URGENCY_WEIGHT: Record<UrgencyLevel, number> = {
   Critical: 40,

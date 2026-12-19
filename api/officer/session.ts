@@ -4,6 +4,7 @@ import {
   getOfficerSessionFromRequest,
   isCustomOfficerPasscodeConfigured,
   isRequestSecure,
+  parseRequestBody,
   signOfficerToken,
   verifyOfficerPasscode,
 } from '../../server/auth.js';
@@ -37,7 +38,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   }
 
   if (req.method === 'POST') {
-    const body = req.body;
+    const body = parseRequestBody<VercelReq['body']>(req.body);
     const passcode = typeof body?.passcode === 'string' ? body.passcode : '';
     const actor = typeof body?.actor === 'string' ? body.actor.trim() : '';
     const badgeId = typeof body?.badgeId === 'string' ? body.badgeId.trim() : undefined;

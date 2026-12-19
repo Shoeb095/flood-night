@@ -3,7 +3,7 @@ import {
   IncidentCluster,
   RescueUnit,
   UnverifiedReport,
-} from '../types/flood';
+} from '../types/flood.js';
 
 export const SEED_CLUSTERS: IncidentCluster[] = [
   {

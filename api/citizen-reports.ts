@@ -1,4 +1,4 @@
-import { getOfficerSessionFromRequest } from '../server/auth.js';
+import { getOfficerSessionFromRequest, parseRequestBody } from '../server/auth.js';
 import { ingestNormalizedChannelReport } from '../server/channelIntake.js';
 import type { Coordinates, ReportChannel } from '../src/types/flood.js';
 
@@ -55,7 +55,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     return;
   }
 
-  const body = req.body;
+  const body = parseRequestBody<VercelReq['body']>(req.body);
   if (!body?.text || typeof body.text !== 'string' || !body.text.trim()) {
     res.status(400).json({ error: 'Emergency description is required.' });
     return;

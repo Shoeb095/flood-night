@@ -164,3 +164,18 @@ export function isRequestSecure(req: {
   const proto = getHeaderValue(req.headers, 'x-forwarded-proto');
   return Boolean(process.env.VERCEL || proto === 'https');
 }
+
+export function parseRequestBody<T>(raw: unknown): T | undefined {
+  if (!raw) return undefined;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof raw === 'object') {
+    return raw as T;
+  }
+  return undefined;
+}

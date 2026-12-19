@@ -1,4 +1,4 @@
-import { getOfficerSessionFromRequest } from '../server/auth.js';
+import { getOfficerSessionFromRequest, parseRequestBody } from '../server/auth.js';
 import { loadSharedState, saveSharedState } from '../server/store.js';
 import type { PersistedFloodState } from '../src/types/flood.js';
 
@@ -28,7 +28,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     }
 
     if (req.method === 'POST') {
-      const body = req.body;
+      const body = parseRequestBody<VercelReq['body']>(req.body);
       if (!body?.state || typeof body.state !== 'object') {
         res.status(400).json({ error: 'Valid state payload is required.' });
         return;

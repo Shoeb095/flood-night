@@ -3,7 +3,7 @@ import {
   SEED_DECISION_LOG,
   SEED_UNITS,
   SEED_UNVERIFIED_REPORTS,
-} from '../data/seedData';
+} from '../data/seedData.js';
 import type {
   AIAnalysisStatus,
   ClusterStatus,
@@ -16,9 +16,9 @@ import type {
   ReportChannel,
   ReportVerificationStatus,
   UnverifiedReport,
-} from '../types/flood';
-import { computePriorityScore } from './triageLogic';
-import { evaluateIncomingTrustSignals } from './trustVerification';
+} from '../types/flood.js';
+import { computePriorityScore } from './triageLogic.js';
+import { evaluateIncomingTrustSignals } from './trustVerification.js';
 
 export interface ApplyTriageInput {
   channel: ReportChannel;

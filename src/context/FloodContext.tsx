@@ -7,12 +7,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {
-  SEED_CLUSTERS,
-  SEED_DECISION_LOG,
-  SEED_UNITS,
-  SEED_UNVERIFIED_REPORTS,
-} from '../data/seedData';
 import type {
   ClusterStatus,
   Coordinates,
@@ -28,10 +22,16 @@ import type {
   UnverifiedReport,
 } from '../types/flood';
 import { applyTriageToState, createSeedState, formatNowIST } from '../utils/stateTransitions';
+import {
+  clearPendingLocalSubmissions,
+  FLOOD_STATE_STORAGE_KEY,
+  loadStoredFloodState,
+  normalizePersistedFloodState,
+  readPendingLocalSubmissions,
+  saveStoredFloodState,
+} from '../utils/localCitizenFallback';
 import { computePriorityScore } from '../utils/triageLogic';
 import { deriveClusterVerificationStatus } from '../utils/trustVerification';
-
-const STORAGE_KEY = 'flood_night_state_v2';
 
 export interface ApplyTriageExtras {
   locationHint?: string;
@@ -108,55 +108,6 @@ interface FloodContextValue {
 
 const FloodContext = createContext<FloodContextValue | null>(null);
 
-function normalizeClientState(raw: unknown): PersistedFloodState {
-  if (!raw || typeof raw !== 'object') {
-    return createSeedState();
-  }
-  const parsed = raw as Partial<PersistedFloodState>;
-  if (
-    !Array.isArray(parsed.clusters) ||
-    !Array.isArray(parsed.unverifiedReports) ||
-    !Array.isArray(parsed.units) ||
-    !Array.isArray(parsed.decisionLog)
-  ) {
-    return createSeedState();
-  }
-  return {
-    clusters: parsed.clusters,
-    unverifiedReports: parsed.unverifiedReports,
-    units: parsed.units,
-    decisionLog: parsed.decisionLog,
-    rejectedRecommendationClusterIds: Array.isArray(parsed.rejectedRecommendationClusterIds)
-      ? parsed.rejectedRecommendationClusterIds
-      : [],
-    intakeSubmissions: Array.isArray(parsed.intakeSubmissions) ? parsed.intakeSubmissions : [],
-    revision: typeof parsed.revision === 'number' ? parsed.revision : 1,
-    updatedAtISO:
-      typeof parsed.updatedAtISO === 'string' ? parsed.updatedAtISO : new Date().toISOString(),
-  };
-}
-
-function loadInitialState(): PersistedFloodState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('flood_night_state_v1');
-    if (raw) {
-      return normalizeClientState(JSON.parse(raw));
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return {
-    clusters: SEED_CLUSTERS,
-    unverifiedReports: SEED_UNVERIFIED_REPORTS,
-    units: SEED_UNITS,
-    decisionLog: SEED_DECISION_LOG,
-    rejectedRecommendationClusterIds: [],
-    intakeSubmissions: [],
-    revision: 1,
-    updatedAtISO: new Date().toISOString(),
-  };
-}
-
 function getAuthHeaders(): Record<string, string> {
   try {
     const token = sessionStorage.getItem('flood_night_officer_token');
@@ -174,7 +125,7 @@ export const FloodProvider: React.FC<{
   actorName?: string;
   onUnauthorized?: () => void;
 }> = ({ children, actorName = 'Duty Officer', onUnauthorized }) => {
-  const [state, setState] = useState<PersistedFloodState>(() => loadInitialState());
+  const [state, setState] = useState<PersistedFloodState>(() => loadStoredFloodState());
   const [persistenceInfo, setPersistenceInfo] = useState<PersistenceInfo>({
     mode: 'local-only',
     sharedAcrossDevices: false,
@@ -194,11 +145,7 @@ export const FloodProvider: React.FC<{
 
   useEffect(() => {
     stateRef.current = state;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors
-    }
+    saveStoredFloodState(state);
   }, [state]);
 
   const refreshApiHealth = useCallback(async () => {
@@ -299,8 +246,45 @@ export const FloodProvider: React.FC<{
       setLastSyncError(null);
 
       if (!data.state) return;
-      const serverState = normalizeClientState(data.state);
+      let serverState = normalizePersistedFloodState(data.state);
       const localState = stateRef.current;
+
+      // Merge any pending client-fallback citizen reports so offline/failed submissions reach the live Intake & Map dashboard
+      const pendingLocal = readPendingLocalSubmissions();
+      let mergedPending = false;
+      if (pendingLocal.length > 0) {
+        for (const item of pendingLocal) {
+          const alreadySynced = (serverState.intakeSubmissions ?? []).some(
+            (s) =>
+              s.originalText === item.input.text.trim() &&
+              Math.abs(Date.parse(s.submittedAtISO) - Date.parse(item.submittedAtISO)) < 120_000
+          );
+          if (!alreadySynced) {
+            const outcome = applyTriageToState(
+              serverState,
+              {
+                channel: 'Citizen Web Portal',
+                text: item.input.text.trim(),
+                reporterLabel: item.input.contactInfo?.trim() || undefined,
+                locationHint: item.input.locationHint?.trim() || undefined,
+                peopleAffected: item.input.peopleAffected,
+                specialAssistanceCount: item.input.specialAssistanceCount,
+                evidenceImage: item.input.evidenceImage,
+                evidenceCaption: item.input.evidenceCaption,
+                submittedCoords: item.input.submittedCoords,
+                aiStatus: 'fallback',
+              },
+              item.triage
+            );
+            serverState = outcome.nextState;
+            mergedPending = true;
+          }
+        }
+        clearPendingLocalSubmissions();
+        if (mergedPending) {
+          void pushStateToServer(serverState);
+        }
+      }
 
       const latestLiveSub = serverState.intakeSubmissions?.find(
         (s) => s.aiStatus === 'completed' && s.triage?.source && s.triage.source !== 'deterministic-fallback'
@@ -319,6 +303,7 @@ export const FloodProvider: React.FC<{
 
       if (data.persistence?.sharedAcrossDevices) {
         const shouldAdopt =
+          mergedPending ||
           !initialHydratedRef.current ||
           serverState.revision !== localState.revision ||
           serverState.updatedAtISO !== localState.updatedAtISO;
@@ -335,10 +320,16 @@ export const FloodProvider: React.FC<{
         }
       } else {
         initialHydratedRef.current = true;
-        if (serverState.revision > localState.revision) {
+        const localHasNewer =
+          localState.revision > serverState.revision ||
+          (localState.intakeSubmissions?.length ?? 0) > (serverState.intakeSubmissions?.length ?? 0);
+        if (mergedPending) {
           stateRef.current = serverState;
           setState(serverState);
-        } else if (localState.revision > serverState.revision) {
+        } else if (!localHasNewer && serverState.revision > localState.revision) {
+          stateRef.current = serverState;
+          setState(serverState);
+        } else if (localHasNewer) {
           void pushStateToServer(localState);
         }
       }
@@ -1124,8 +1115,9 @@ export const FloodProvider: React.FC<{
   const resetDemoData = useCallback(async () => {
     mutationEpochRef.current += 1;
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(FLOOD_STATE_STORAGE_KEY);
       localStorage.removeItem('flood_night_state_v1');
+      clearPendingLocalSubmissions();
     } catch {
       // Ignore
     }
@@ -1147,7 +1139,7 @@ export const FloodProvider: React.FC<{
           setPersistenceInfo(data.persistence);
         }
         if (data.state) {
-          const fresh = normalizeClientState(data.state);
+          const fresh = normalizePersistedFloodState(data.state);
           stateRef.current = fresh;
           setState(fresh);
           setSelectedClusterId(fresh.clusters[0]?.id ?? null);

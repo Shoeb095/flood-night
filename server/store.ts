@@ -143,13 +143,33 @@ export async function loadSharedState(): Promise<{
   const supa = getSupabaseConfig();
 
   if (supa) {
-    const existing = await readFromSupabase(supa);
-    if (existing) {
-      return { state: existing, persistence };
+    try {
+      const existing = await readFromSupabase(supa);
+      if (existing) {
+        memoryStore = existing;
+        return { state: existing, persistence };
+      }
+      const seed = memoryStore ?? createSeedState();
+      await writeToSupabase(supa, seed);
+      memoryStore = seed;
+      return { state: seed, persistence };
+    } catch (err) {
+      console.warn(
+        '[Flood Night] Supabase load fallback to memory store:',
+        err instanceof Error ? err.message : err
+      );
+      if (!memoryStore) {
+        memoryStore = createSeedState();
+      }
+      return {
+        state: memoryStore,
+        persistence: {
+          mode: 'memory-volatile',
+          sharedAcrossDevices: false,
+          label: 'Warm Memory Fallback (Supabase unavailable)',
+        },
+      };
     }
-    const seed = createSeedState();
-    await writeToSupabase(supa, seed);
-    return { state: seed, persistence };
   }
 
   if (!process.env.VERCEL) {
@@ -180,9 +200,25 @@ export async function saveSharedState(state: PersistedFloodState): Promise<{
   const supa = getSupabaseConfig();
 
   if (supa) {
-    await writeToSupabase(supa, normalized);
-    memoryStore = normalized;
-    return { state: normalized, persistence };
+    try {
+      await writeToSupabase(supa, normalized);
+      memoryStore = normalized;
+      return { state: normalized, persistence };
+    } catch (err) {
+      console.warn(
+        '[Flood Night] Supabase save fallback to memory store:',
+        err instanceof Error ? err.message : err
+      );
+      memoryStore = normalized;
+      return {
+        state: normalized,
+        persistence: {
+          mode: 'memory-volatile',
+          sharedAcrossDevices: false,
+          label: 'Warm Memory Fallback (Supabase unavailable)',
+        },
+      };
+    }
   }
 
   if (!process.env.VERCEL) {
