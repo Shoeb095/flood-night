@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { ClipboardCheck, Map, MessageSquarePlus, Monitor, Moon, ShieldCheck, Sun } from 'lucide-react';
+import {
+  ClipboardCheck,
+  ExternalLink,
+  LogOut,
+  Map,
+  MessageSquarePlus,
+  Monitor,
+  Moon,
+  ShieldCheck,
+  Sun,
+} from 'lucide-react';
 import { type ThemePreference, useTheme } from '../context/ThemeContext';
 import { FloodNightLogo } from './FloodNightLogo';
 
@@ -13,7 +23,12 @@ interface NavbarProps {
   activeIncidentCount: number;
   unverifiedCount: number;
   pendingDispatchCount: number;
+  actorName?: string | null;
+  onLogout?: () => void;
+  onOpenPublicReport?: () => void;
   engineState?: ApiEngineState;
+  configuredModel?: string;
+  onRetryHealth?: () => void;
 }
 
 const THEME_OPTIONS: Array<{
@@ -32,20 +47,30 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeIncidentCount,
   unverifiedCount,
   pendingDispatchCount,
+  actorName,
+  onLogout,
+  onOpenPublicReport,
   engineState: externalEngineState,
+  configuredModel: externalConfiguredModel,
+  onRetryHealth,
 }) => {
   const { themePreference, setThemePreference } = useTheme();
   const [internalEngineState, setInternalEngineState] = useState<ApiEngineState>('checking');
+  const [internalModel, setInternalModel] = useState<string>('gemini-3.5-flash-lite');
   const engineState = externalEngineState ?? internalEngineState;
+  const configuredModel = externalConfiguredModel ?? internalModel;
 
   useEffect(() => {
     if (externalEngineState) return;
     let cancelled = false;
-    fetch('/api/health')
+    fetch('/api/health', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('HTTP ' + res.status))))
-      .then((data: { ok?: boolean; geminiConfigured?: boolean }) => {
+      .then((data: { ok?: boolean; geminiConfigured?: boolean; model?: string }) => {
         if (cancelled) return;
         setInternalEngineState(data.geminiConfigured ? 'gemini' : 'fallback');
+        if (data.model) {
+          setInternalModel(data.model);
+        }
       })
       .catch(() => {
         if (!cancelled) setInternalEngineState('offline');
@@ -65,8 +90,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   }> = [
     {
       id: 'map',
-      label: 'Command Centre',
-      mobileLabel: 'Command',
+      label: 'Live Flood Map',
+      mobileLabel: 'Flood Map',
       icon: <Map className="w-3.5 h-3.5" strokeWidth={1.65} />,
       badge: activeIncidentCount,
       badgeTone: 'neutral',
@@ -81,7 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'dispatch',
-      label: 'Dispatch Intelligence',
+      label: 'Dispatch Approval',
       mobileLabel: 'Dispatch',
       icon: <ClipboardCheck className="w-3.5 h-3.5" strokeWidth={1.65} />,
       badge: pendingDispatchCount > 0 ? pendingDispatchCount : undefined,
@@ -93,7 +118,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     engineState === 'gemini'
       ? {
           dot: 'bg-[#4A6B5D] dark:bg-[#88A995]',
-          label: 'Gemini 2.5 Flash',
+          label: `Gemini (${configuredModel})`,
           shortLabel: 'Gemini AI',
           pill: 'bg-[#E8F1EC] border-[#4A6B5D]/25 text-[#2F5A45] dark:bg-[#1F2D26] dark:border-[#88A995]/35 dark:text-[#9CC0AA]',
         }
@@ -121,25 +146,22 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-30 bg-[#FFFFFF] dark:bg-[#222925] border-b border-[#E6E2DA] dark:border-[#343D37] safe-top">
       <div className="max-w-[1680px] mx-auto px-2.5 sm:px-5 py-2 sm:py-0 sm:h-[52px] flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-3">
-        {/* Left: Distinctive Logo + Civic Sector Descriptor */}
+        {/* Left: Distinctive Logo + Officer Descriptor */}
         <div className="flex items-center gap-2 shrink-0">
           <FloodNightLogo size={28} className="shrink-0" />
           <div className="flex items-center gap-2">
             <span className="font-display font-semibold text-[13.5px] sm:text-[15px] tracking-tight text-[#1E2321] dark:text-[#F0F1EC]">
               Flood Night
             </span>
-            <span
-              className="hidden 2xl:inline-block h-3.5 w-px bg-[#E6E2DA] dark:bg-[#343D37]"
-              aria-hidden="true"
-            />
+            <span className="hidden 2xl:inline-block h-3.5 w-px bg-[#E6E2DA] dark:bg-[#343D37]" />
             <span className="hidden 2xl:inline-flex items-center gap-1.5 font-mono-tech text-[11px] text-[#5C6460] dark:text-[#A6B0A9] tracking-tight">
-              HYD-EAST // SECTOR 04
+              OFFICER COMMAND
             </span>
           </div>
         </div>
 
-        {/* Mobile Right Controls: Compact Theme Toggle + Engine Badge */}
-        <div className="sm:hidden flex items-center gap-1.5 shrink-0">
+        {/* Mobile Right Controls: Compact Theme Toggle + Engine Badge + Logout */}
+        <div className="sm:hidden flex items-center gap-1 shrink-0">
           <div
             role="group"
             aria-label="Color theme"
@@ -168,14 +190,27 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           <div
+            title={engineMeta.label}
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-mono-tech ${engineMeta.pill}`}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${engineMeta.dot}`} aria-hidden="true" />
             <span>{engineMeta.shortLabel}</span>
           </div>
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Sign out officer session"
+              aria-label="Sign out officer session"
+              className="p-1.5 rounded border border-[#E6E2DA] dark:border-[#343D37] text-[#5C6460] dark:text-[#A6B0A9] cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        {/* Center: Primary 3-Page Navigation */}
+        {/* Center: Primary 3-Page Officer Navigation */}
         <nav
           aria-label="Primary Workspaces"
           className="order-3 sm:order-2 w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 bg-[#FAF8F4] dark:bg-[#171B19] border border-[#E6E2DA] dark:border-[#343D37] p-0.5 rounded-md"
@@ -187,7 +222,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectView(item.id)}
-                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1 sm:px-3 py-1.5 rounded text-[10.5px] sm:text-[12.5px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4A6B5D] dark:focus-visible:ring-[#88A995] cursor-pointer whitespace-nowrap min-w-0 ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded text-[11px] sm:text-[12.5px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4A6B5D] dark:focus-visible:ring-[#88A995] cursor-pointer whitespace-nowrap min-w-0 ${
                   isActive
                     ? 'bg-[#FFFFFF] dark:bg-[#222925] text-[#1E2321] dark:text-[#F0F1EC] border border-[#E6E2DA] dark:border-[#343D37] shadow-[0_1px_2px_rgba(30,35,33,0.06)]'
                     : 'text-[#5C6460] dark:text-[#A6B0A9] border border-transparent hover:text-[#1E2321] dark:hover:text-[#F0F1EC]'
@@ -202,11 +237,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 >
                   {item.icon}
                 </span>
-                <span className="hidden lg:inline truncate">{item.label}</span>
-                <span className="lg:hidden truncate">{item.mobileLabel}</span>
+                <span className="hidden md:inline truncate">{item.label}</span>
+                <span className="md:hidden truncate">{item.mobileLabel}</span>
                 {item.badge !== undefined && (
                   <span
-                    className={`font-mono-tech text-[10px] px-1.5 py-[1px] rounded shrink-0 font-semibold ${
+                    className={`hidden min-[410px]:inline font-mono-tech text-[10px] px-1.5 py-[1px] rounded shrink-0 font-semibold ${
                       isActive
                         ? 'bg-[#4A6B5D] text-[#FFFFFF] dark:bg-[#88A995] dark:text-[#141916]'
                         : item.badgeTone === 'warning'
@@ -222,8 +257,21 @@ export const Navbar: React.FC<NavbarProps> = ({
           })}
         </nav>
 
-        {/* Right: Theme Toggle + Operational Safeguard + Live Engine Indicator (sm+) */}
-        <div className="order-2 sm:order-3 hidden sm:flex items-center gap-2 shrink-0">
+        {/* Right: Public Portal Shortcut + Theme Toggle + Officer Identity + Engine Pill */}
+        <div className="order-2 sm:order-3 hidden sm:flex items-center gap-1.5 shrink-0">
+          {onOpenPublicReport && (
+            <a
+              href="/report"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open public citizen /report portal"
+              className="hidden lg:inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] hover:border-[#4A6B5D] text-[11px] font-medium text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#1E2321] dark:hover:text-[#F0F1EC]"
+            >
+              <span>/report</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+
           <div
             role="group"
             aria-label="Color theme"
@@ -254,24 +302,41 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </div>
 
-          <div
-            title="Every rescue dispatch requires explicit human officer confirmation"
-            className="hidden xl:inline-flex items-center gap-1.5 px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#1B211E] text-[11px] font-medium text-[#5C6460] dark:text-[#A6B0A9]"
-          >
-            <ShieldCheck
-              className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995]"
-              strokeWidth={1.65}
-            />
-            <span>Officer Approval Gate</span>
-          </div>
+          {actorName && (
+            <div
+              title={`Signed in as ${actorName}`}
+              className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#1B211E] text-[11px] font-medium text-[#1E2321] dark:text-[#F0F1EC] max-w-[165px]"
+            >
+              <ShieldCheck
+                className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995] shrink-0"
+                strokeWidth={1.65}
+              />
+              <span className="truncate">{actorName}</span>
+            </div>
+          )}
 
-          <div
-            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] font-mono-tech ${engineMeta.pill}`}
+          <button
+            type="button"
+            onClick={onRetryHealth}
+            title={`${engineMeta.label}${onRetryHealth ? ' (click to refresh status)' : ''}`}
+            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] font-mono-tech shrink-0 cursor-pointer ${engineMeta.pill}`}
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${engineMeta.dot}`} aria-hidden="true" />
-            <span className="hidden lg:inline">{engineMeta.label}</span>
-            <span className="lg:hidden">{engineMeta.shortLabel}</span>
-          </div>
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${engineMeta.dot}`} aria-hidden="true" />
+            <span className="hidden 2xl:inline">{engineMeta.label}</span>
+            <span className="2xl:hidden">{engineMeta.shortLabel}</span>
+          </button>
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Sign out officer session"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] hover:border-[#B85D43]/40 text-[11px] font-medium text-[#5C6460] dark:text-[#A6B0A9] hover:text-[#9A3F29] dark:hover:text-[#E59B85] cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Sign Out</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

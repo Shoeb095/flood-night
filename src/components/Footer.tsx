@@ -3,11 +3,11 @@ import { RotateCcw } from 'lucide-react';
 import { useFlood } from '../context/FloodContext';
 
 export const Footer: React.FC = () => {
-  const { resetDemoData } = useFlood();
+  const { resetDemoData, persistenceInfo } = useFlood();
   const [justReset, setJustReset] = useState(false);
 
-  const handleReset = () => {
-    resetDemoData();
+  const handleReset = async () => {
+    await resetDemoData();
     setJustReset(true);
     window.setTimeout(() => setJustReset(false), 2000);
   };
@@ -21,6 +21,8 @@ export const Footer: React.FC = () => {
           </span>
           <span className="text-[#D3CEC3] dark:text-[#343D37]">/</span>
           <span>Hyderabad Civic Crisis Intelligence &amp; Human-in-the-Loop Dispatch</span>
+          <span className="text-[#D3CEC3] dark:text-[#343D37]">/</span>
+          <span className="font-mono-tech text-[10.5px]">{persistenceInfo.label}</span>
         </div>
 
         <button

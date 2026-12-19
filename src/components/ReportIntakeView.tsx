@@ -5,12 +5,14 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Clock,
   Code2,
   Cpu,
   GitMerge,
   Globe,
   HelpCircle,
   ImagePlus,
+  Inbox,
   MapPin,
   MapPinOff,
   MessageCircle,
@@ -41,10 +43,10 @@ import type {
   Coordinates,
   GeminiTriageResponse,
   IntakeDraft,
+  IntakeSubmissionRecord,
   ReportChannel,
 } from '../types/flood';
 import { CivicTileLayer } from './CivicTileLayer';
-import type { ApiEngineState } from './Navbar';
 import { ReliabilityGauge } from './ReliabilityGauge';
 import { SeverityBadge } from './SeverityBadge';
 
@@ -53,6 +55,8 @@ interface ReportIntakeViewProps {
   onGoToDispatch?: (clusterId: string) => void;
   initialDraft?: IntakeDraft | null;
   onClearDraft?: () => void;
+  selectedSubmissionId?: string | null;
+  onSelectSubmissionId?: (id: string | null) => void;
 }
 
 const CHANNELS: Array<{ id: ReportChannel; icon: React.ReactNode }> = [
@@ -156,8 +160,20 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
   onGoToDispatch,
   initialDraft,
   onClearDraft,
+  selectedSubmissionId,
+  onSelectSubmissionId,
 }) => {
-  const { clusters, unverifiedReports, applyTriageResult } = useFlood();
+  const {
+    clusters,
+    unverifiedReports,
+    intakeSubmissions,
+    persistenceInfo,
+    apiEngineState: engineState,
+    activeGeminiModel: configuredModel,
+    refreshApiHealth,
+    reportEngineState,
+    applyTriageResult,
+  } = useFlood();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
 
@@ -176,34 +192,50 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [engineState, setEngineState] = useState<ApiEngineState>('checking');
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
 
-  const [lastResult, setLastResult] = useState<{
-    response: GeminiTriageResponse;
-    targetId: string | null;
-    unverifiedId: string | null;
-    submittedText: string;
-    submittedChannel: ReportChannel;
-    latencyMs: number;
-    matchedPriorClaim: string | null;
-  } | null>(null);
-
-  const checkHealth = () => {
-    setEngineState('checking');
-    fetch('/api/health')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-      .then((data: { geminiConfigured?: boolean }) => {
-        setEngineState(data.geminiConfigured ? 'gemini' : 'fallback');
-      })
-      .catch(() => {
-        setEngineState('offline');
-      });
-  };
+  const [internalSelectedSubmissionId, setInternalSelectedSubmissionId] = useState<string | null>(
+    selectedSubmissionId ?? null
+  );
+  const [latencyBySubmissionId, setLatencyBySubmissionId] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    checkHealth();
-  }, []);
+    if (selectedSubmissionId !== undefined) {
+      setInternalSelectedSubmissionId(selectedSubmissionId);
+    }
+  }, [selectedSubmissionId]);
+
+  const activeSubmission: IntakeSubmissionRecord | null = useMemo(() => {
+    if (intakeSubmissions.length === 0) return null;
+    if (internalSelectedSubmissionId) {
+      const matched = intakeSubmissions.find((s) => s.id === internalSelectedSubmissionId);
+      if (matched) return matched;
+    }
+    return intakeSubmissions[0];
+  }, [intakeSubmissions, internalSelectedSubmissionId]);
+
+  const lastResult = useMemo(() => {
+    if (!activeSubmission) return null;
+    const priorCluster = activeSubmission.targetClusterId
+      ? clusters.find((c) => c.id === activeSubmission.targetClusterId)
+      : undefined;
+    const matchedPriorClaim =
+      priorCluster?.reports.find((r) => r.id !== activeSubmission.reportId)?.text ?? null;
+    return {
+      submission: activeSubmission,
+      response: activeSubmission.triage,
+      targetId: activeSubmission.targetClusterId,
+      unverifiedId: activeSubmission.unverifiedId,
+      submittedText: activeSubmission.originalText,
+      submittedChannel: activeSubmission.channel,
+      latencyMs: latencyBySubmissionId[activeSubmission.id],
+      matchedPriorClaim,
+    };
+  }, [activeSubmission, clusters, latencyBySubmissionId]);
+
+  const checkHealth = () => {
+    void refreshApiHealth();
+  };
 
   useEffect(() => {
     if (initialDraft) {
@@ -326,9 +358,17 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
     }));
 
     try {
+      let tokenHeader: Record<string, string> = {};
+      try {
+        const tok = sessionStorage.getItem('flood_night_officer_token');
+        if (tok) tokenHeader = { Authorization: `Bearer ${tok}` };
+      } catch {
+        // Ignore storage error
+      }
       const res = await fetch('/api/triage', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...tokenHeader },
         body: JSON.stringify({
           channel,
           text: trimmed,
@@ -342,6 +382,9 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
 
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status >= 500) {
+          void refreshApiHealth();
+        }
         throw new Error(
           errBody.error ||
             `Triage API returned status ${res.status}. Ensure the Express API server (:3001) is running.`
@@ -351,43 +394,43 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
       const triageData = (await res.json()) as GeminiTriageResponse;
       const elapsedMs = Math.round(performance.now() - startedAt);
 
-      const priorCluster = triageData.targetClusterId
-        ? clusters.find((c) => c.id === triageData.targetClusterId)
-        : undefined;
-      const matchedPriorClaim = priorCluster?.reports[0]?.text ?? null;
-
       const applied = applyTriageResult(channel, trimmed, reporterLabel, triageData, {
+        locationHint: locationHint.trim() || undefined,
         evidenceImage,
         evidenceCaption: evidenceCaption || undefined,
         resolvedUnverifiedId: investigatingUnverifiedId,
         submittedCoords,
       });
 
-      setEngineState(triageData.source === 'gemini-2.5-flash' ? 'gemini' : 'fallback');
+      reportEngineState(
+        triageData.source !== 'deterministic-fallback' ? 'gemini' : 'fallback',
+        triageData.source
+      );
       setInvestigatingUnverifiedId(undefined);
       onClearDraft?.();
 
       const destLabel = applied.createdOrUpdatedClusterId
         ? `Cluster ${applied.createdOrUpdatedClusterId}`
         : `Verification Queue ${applied.unverifiedId}`;
-      setSuccessMsg(`Saved ${channel} submission and routed to ${destLabel}.`);
+      setSuccessMsg(`Saved ${channel} submission (${applied.submission.reportId}) and routed to ${destLabel}.`);
 
-      setLastResult({
-        response: triageData,
-        targetId: applied.createdOrUpdatedClusterId,
-        unverifiedId: applied.unverifiedId,
-        submittedText: trimmed,
-        submittedChannel: channel,
-        latencyMs: elapsedMs,
-        matchedPriorClaim,
-      });
+      setInternalSelectedSubmissionId(applied.submission.id);
+      onSelectSubmissionId?.(applied.submission.id);
+      setLatencyBySubmissionId((prev) => ({
+        ...prev,
+        [applied.submission.id]: elapsedMs,
+      }));
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
           : 'Unable to reach /api/triage. Verify the backend API server is running.';
       setErrorMsg(msg);
-      setEngineState('offline');
+      if (err instanceof TypeError) {
+        reportEngineState('offline');
+      } else {
+        void refreshApiHealth();
+      }
     } finally {
       setIsLoading(false);
     }
@@ -470,7 +513,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
             <Sparkles className="w-3.5 h-3.5" strokeWidth={1.65} />
             <span>
               {engineState === 'gemini'
-                ? 'Gemini 2.5 Flash • Live'
+                ? `Gemini (${configuredModel})`
                 : engineState === 'fallback'
                   ? 'Deterministic Fallback Ready'
                   : engineState === 'offline'
@@ -490,6 +533,102 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Incoming Citizen & Multi-Channel Submissions Queue */}
+      {intakeSubmissions.length > 0 && (
+        <section
+          aria-label="Incoming Live Submissions"
+          className="bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] rounded-md p-3 sm:p-3.5 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Inbox className="w-4 h-4 text-[#4A6B5D] dark:text-[#88A995]" strokeWidth={1.65} />
+              <h2 className="font-display text-[13.5px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                Incoming Citizen &amp; Field Submissions
+              </h2>
+              <span className="font-mono-tech text-[10.5px] px-1.5 py-0.5 rounded bg-[#E8F1EC] dark:bg-[#1F2D26] border border-[#4A6B5D]/25 dark:border-[#88A995]/30 text-[#2F5A45] dark:text-[#9CC0AA] font-semibold">
+                {intakeSubmissions.length}
+              </span>
+            </div>
+            <span className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
+              Select any submission to inspect full Gemini triage &amp; reliability analysis
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+            {intakeSubmissions.slice(0, 6).map((sub) => {
+              const isSelected = activeSubmission?.id === sub.id;
+              const isPortal = sub.channel === 'Citizen Web Portal';
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => {
+                    setInternalSelectedSubmissionId(sub.id);
+                    onSelectSubmissionId?.(sub.id);
+                  }}
+                  className={`text-left p-2.5 rounded border transition-colors cursor-pointer space-y-1.5 ${
+                    isSelected
+                      ? 'border-[#4A6B5D] dark:border-[#88A995] bg-[#E8F1EC]/50 dark:bg-[#1F2D26]/80'
+                      : 'border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] hover:border-[#4A6B5D]/45 dark:hover:border-[#88A995]/45'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {isPortal && (
+                        <Globe
+                          className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995] shrink-0"
+                          strokeWidth={1.75}
+                        />
+                      )}
+                      <span className="font-mono-tech text-[11px] font-bold text-[#1E2321] dark:text-[#F0F1EC]">
+                        {sub.reportId}
+                      </span>
+                      <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] text-[#1E2321] dark:text-[#F0F1EC] truncate">
+                        {sub.channel}
+                      </span>
+                    </div>
+                    <span className="font-mono-tech text-[10px] text-[#5C6460] dark:text-[#A6B0A9] shrink-0 flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      {sub.submittedAt}
+                    </span>
+                  </div>
+
+                  <p className="text-[11.5px] text-[#1E2321] dark:text-[#F0F1EC] line-clamp-2">
+                    “{sub.originalText}”
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
+                    <span className="text-[#5C6460] dark:text-[#A6B0A9] truncate max-w-[58%]">
+                      {sub.landmarkInput ||
+                        sub.triage.extracted.landmark ||
+                        sub.triage.extracted.neighborhood ||
+                        'Location unverified'}
+                    </span>
+                    <span
+                      className={`font-medium px-1.5 py-0.5 rounded border ${
+                        sub.verificationStatus === 'Corroborated' ||
+                        sub.verificationStatus === 'Field verified'
+                          ? 'bg-[#E8F1EC] border-[#4A6B5D]/30 text-[#2F5A45] dark:bg-[#1F2D26] dark:border-[#88A995]/35 dark:text-[#9CC0AA]'
+                          : sub.verificationStatus === 'Needs verification' ||
+                              sub.verificationStatus === 'New report'
+                            ? 'bg-[#FEF5E4] border-[#C18A32]/35 text-[#8F6114] dark:bg-[#2B2417] dark:border-[#D6A146]/40 dark:text-[#E6B96C]'
+                            : sub.verificationStatus === 'Contradictory information' ||
+                                sub.verificationStatus === 'Marked false after review'
+                              ? 'bg-[#F8ECE8] border-[#B85D43]/35 text-[#9A3F29] dark:bg-[#2E201C] dark:border-[#D17B62]/40 dark:text-[#E59B85]'
+                              : 'bg-[#EBF0F4] border-[#5B7A8C]/35 text-[#3B5A6E] dark:bg-[#1E2930] dark:border-[#91AFC0]/40 dark:text-[#A5C2D2]'
+                      }`}
+                    >
+                      {sub.verificationStatus}
+                      {sub.targetClusterId ? ` (${sub.targetClusterId})` : ''}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Two-Column Investigation Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -819,6 +958,57 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
               </button>
             </div>
           </form>
+
+          {lastResult && unverifiedReports.length > 0 && (
+            <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4]/70 dark:bg-[#171B19] p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                  Verification Queue ({unverifiedReports.length})
+                </span>
+                <span className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9]">
+                  Missing / unconfirmed location
+                </span>
+              </div>
+              <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                {unverifiedReports.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] p-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono-tech text-[10.5px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                          {item.id}
+                        </span>
+                        <SeverityBadge urgency={item.urgency} size="xs" />
+                        <span className="text-[10px] text-[#5C6460] dark:text-[#A6B0A9]">
+                          {item.channel}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] truncate mt-0.5">
+                        {item.text}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChannel(item.channel);
+                        setReporterLabel(item.reporterLabel);
+                        setLocationHint('');
+                        setLatInput('');
+                        setLngInput('');
+                        setText(item.text);
+                        setInvestigatingUnverifiedId(item.id);
+                      }}
+                      className="px-2 py-1 rounded border border-[#4A6B5D]/35 dark:border-[#88A995]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] text-[#2F5A45] dark:text-[#9CC0AA] text-[10.5px] font-medium shrink-0 cursor-pointer"
+                    >
+                      Enrich
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* RIGHT COLUMN: Visual AI Analysis Flow & Structured Results */}
@@ -836,23 +1026,26 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
 
             {lastResult && (
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono-tech text-[10.5px] px-2 py-0.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[#1E2321] dark:text-[#F0F1EC]">
+                <span className="inline-flex items-center gap-1 font-mono-tech text-[10.5px] px-2 py-0.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[#1E2321] dark:text-[#F0F1EC]">
+                  {lastResult.submittedChannel === 'Citizen Web Portal' && (
+                    <Globe className="w-3 h-3 text-[#4A6B5D] dark:text-[#88A995]" />
+                  )}
                   {lastResult.submittedChannel}
                 </span>
                 <span
                   className={`font-mono-tech text-[10.5px] px-2 py-0.5 rounded border ${
-                    lastResult.response.source === 'gemini-2.5-flash'
+                    lastResult.response.source !== 'deterministic-fallback'
                       ? 'bg-[#E8F1EC] border-[#4A6B5D]/30 text-[#2F5A45] dark:bg-[#1F2D26] dark:border-[#88A995]/35 dark:text-[#9CC0AA]'
                       : 'bg-[#FEF5E4] border-[#C18A32]/35 text-[#8F6114] dark:bg-[#2B2417] dark:border-[#D6A146]/40 dark:text-[#E6B96C]'
                   }`}
                 >
-                  {lastResult.response.source === 'gemini-2.5-flash'
-                    ? 'gemini-2.5-flash'
-                    : 'deterministic-fallback'}
+                  {lastResult.response.source}
                 </span>
-                <span className="font-mono-tech text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9]">
-                  {lastResult.latencyMs} ms
-                </span>
+                {lastResult.latencyMs !== undefined && (
+                  <span className="font-mono-tech text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9]">
+                    {lastResult.latencyMs} ms
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowRawJson((v) => !v)}
@@ -1017,6 +1210,109 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                     ? `Cluster ${lastResult.targetId}`
                     : `Queue ${lastResult.unverifiedId}`}
                 </span>
+              </div>
+
+              {/* Preserved Original Citizen / Intake Submission Context */}
+              <div className="rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-[#1E2321] dark:text-[#F0F1EC] inline-flex items-center gap-1">
+                      {lastResult.submission.channel === 'Citizen Web Portal' && (
+                        <Globe className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#88A995]" />
+                      )}
+                      1. Original Claim · {lastResult.submission.channel}
+                    </span>
+                    <span className="font-mono-tech px-1.5 py-0.5 rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] text-[#1E2321] dark:text-[#F0F1EC]">
+                      ID: {lastResult.submission.reportId}
+                    </span>
+                    <span className="font-mono-tech text-[#5C6460] dark:text-[#A6B0A9]">
+                      {lastResult.submission.submittedAt}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`font-mono-tech text-[10px] px-1.5 py-0.5 rounded border ${
+                        lastResult.submission.aiStatus === 'completed'
+                          ? 'border-[#4A6B5D]/30 bg-[#E8F1EC] text-[#2F5A45] dark:bg-[#1F2D26] dark:text-[#9CC0AA]'
+                          : lastResult.submission.aiStatus === 'failed'
+                            ? 'border-[#B85D43]/40 bg-[#F8ECE8] text-[#9A3F29] dark:bg-[#2E201C] dark:text-[#E59B85]'
+                            : 'border-[#C18A32]/35 bg-[#FEF5E4] text-[#8F6114] dark:bg-[#2B2417] dark:text-[#E6B96C]'
+                      }`}
+                    >
+                      AI: {lastResult.submission.aiStatus}
+                    </span>
+                    <span className="font-medium text-[#2F5A45] dark:text-[#9CC0AA]">
+                      Status: {lastResult.submission.verificationStatus}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-[12.5px] text-[#1E2321] dark:text-[#F0F1EC] leading-relaxed">
+                  “{lastResult.submission.originalText}”
+                </p>
+
+                <div className="flex flex-wrap gap-3 text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
+                  <span>
+                    <strong className="text-[#1E2321] dark:text-[#F0F1EC]">Submitted Landmark:</strong>{' '}
+                    {lastResult.submission.landmarkInput || 'Not specified by reporter'}
+                  </span>
+                  {lastResult.submission.submittedCoords && (
+                    <span className="font-mono-tech">
+                      <strong className="font-sans text-[#1E2321] dark:text-[#F0F1EC]">GPS:</strong>{' '}
+                      {lastResult.submission.submittedCoords.lat.toFixed(4)},{' '}
+                      {lastResult.submission.submittedCoords.lng.toFixed(4)}
+                    </span>
+                  )}
+                  {lastResult.submission.contactInfo && (
+                    <span>
+                      <strong className="text-[#1E2321] dark:text-[#F0F1EC]">Callback (Officer-Only):</strong>{' '}
+                      {lastResult.submission.contactInfo}
+                    </span>
+                  )}
+                </div>
+
+                {lastResult.submission.trustSignals && (
+                  <div className="pt-2 border-t border-[#E6E2DA] dark:border-[#343D37] space-y-1 text-[11px]">
+                    <div className="flex flex-wrap gap-2 text-[#5C6460] dark:text-[#A6B0A9]">
+                      <span>
+                        <strong className="text-[#1E2321] dark:text-[#F0F1EC]">
+                          Location Consistency:
+                        </strong>{' '}
+                        {lastResult.submission.trustSignals.locationConsistency}
+                      </span>
+                      <span>·</span>
+                      <span>
+                        <strong className="text-[#1E2321] dark:text-[#F0F1EC]">
+                          Word Similarity:
+                        </strong>{' '}
+                        {lastResult.submission.trustSignals.similarityScore}%
+                      </span>
+                    </div>
+                    {lastResult.submission.trustSignals.coordinatedWarning && (
+                      <p className="text-[#8F6114] dark:text-[#E6B96C] font-medium">
+                        {lastResult.submission.trustSignals.coordinatedWarning}
+                      </p>
+                    )}
+                    {lastResult.submission.trustSignals.repeatedImageMatchIds.length > 0 && (
+                      <p className="text-[#9A3F29] dark:text-[#E59B85] font-medium">
+                        {lastResult.submission.trustSignals.evidenceCheckNote}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {lastResult.submission.evidenceImage && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <img
+                      src={lastResult.submission.evidenceImage}
+                      alt="Submitted flood evidence"
+                      className="w-12 h-12 rounded object-cover border border-[#E6E2DA] dark:border-[#343D37]"
+                    />
+                    <span className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
+                      {lastResult.submission.evidenceCaption || 'Attached photo evidence'}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* STAGE 1: Classification, Urgency, People at Risk, Extracted Location */}
@@ -1190,14 +1486,17 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                           <span>
                             {lastResult.response.action === 'MERGED_INTO_CLUSTER'
-                              ? `Corroborated Match (${lastResult.targetId})`
+                              ? `Duplicate Matched & Merged (${lastResult.targetId})`
                               : lastResult.response.action === 'CREATED_NEW_CLUSTER'
                                 ? `Distinct Incident (${lastResult.targetId})`
                                 : 'No Conflicting Claims'}
                           </span>
                         </div>
                         <p className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9] mt-1">
-                          {lastResult.response.suggestedClusterTitle}
+                          {lastResult.response.action === 'MERGED_INTO_CLUSTER' &&
+                          lastResult.submission.matchedClusterTitle
+                            ? `Suggested & linked merge with ${lastResult.targetId} (${lastResult.submission.matchedClusterTitle}).`
+                            : lastResult.response.suggestedClusterTitle}
                         </p>
                       </div>
                     )}
@@ -1338,7 +1637,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
               {/* Footer Cross-Navigation */}
               <div className="pt-2 border-t border-[#E6E2DA] dark:border-[#343D37] flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-[#5C6460] dark:text-[#A6B0A9]">
-                  Persisted locally &amp; synced to Command Centre and Dispatch Queue.
+                  {persistenceInfo.label} · Synced to Command Centre &amp; Dispatch Queue.
                 </span>
                 <div className="flex items-center gap-2">
                   {lastResult.targetId && onGoToDispatch && (

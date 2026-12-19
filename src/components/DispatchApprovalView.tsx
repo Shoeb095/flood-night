@@ -1429,6 +1429,11 @@ export const DispatchApprovalView: React.FC<DispatchApprovalViewProps> = ({
                         <span className={`px-2 py-0.5 rounded text-[10.5px] font-medium ${badgeTone}`}>
                           {entry.officerAction}
                         </span>
+                        {entry.actor && (
+                          <span className="font-mono-tech text-[10px] px-1.5 py-0.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] text-[#4A6B5D] dark:text-[#88A995]">
+                            {entry.actor}
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => onOpenClusterOnMap?.(entry.clusterId)}

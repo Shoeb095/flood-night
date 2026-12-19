@@ -50,9 +50,17 @@ export function buildDispatchRecommendations(
 
   const rejectedSet = new Set(rejectedClusterIds);
 
-  // Candidate clusters: exclude already dispatched ones, sort by composite priority minus contradiction penalty
+  // Candidate clusters: exclude already dispatched, closed, or officer-marked false incidents
   const candidates = [...clusters]
-    .filter((c) => c.status !== 'Approved / Dispatched' && !c.assignedUnitId)
+    .filter(
+      (c) =>
+        c.status !== 'Approved / Dispatched' &&
+        !c.assignedUnitId &&
+        !c.isClosed &&
+        !c.isFalseReport &&
+        c.verificationStatus !== 'Closed after officer review' &&
+        c.verificationStatus !== 'Marked false after review'
+    )
     .sort((a, b) => {
       const aContradictionPenalty = a.status === 'Contradiction Flagged' ? -25 : 0;
       const bContradictionPenalty = b.status === 'Contradiction Flagged' ? -25 : 0;

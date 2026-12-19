@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   SEED_CLUSTERS,
   SEED_DECISION_LOG,
@@ -11,46 +19,75 @@ import type {
   DecisionLogEntry,
   GeminiTriageResponse,
   IncidentCluster,
-  RawReport,
+  IntakeSubmissionRecord,
+  PersistedFloodState,
+  PersistenceInfo,
   ReportChannel,
+  ReportVerificationStatus,
   RescueUnit,
   UnverifiedReport,
 } from '../types/flood';
+import { applyTriageToState, createSeedState, formatNowIST } from '../utils/stateTransitions';
 import { computePriorityScore } from '../utils/triageLogic';
+import { deriveClusterVerificationStatus } from '../utils/trustVerification';
 
 const STORAGE_KEY = 'flood_night_state_v2';
 
-interface PersistedState {
-  clusters: IncidentCluster[];
-  unverifiedReports: UnverifiedReport[];
-  units: RescueUnit[];
-  decisionLog: DecisionLogEntry[];
-  rejectedRecommendationClusterIds: string[];
-}
-
-interface ApplyTriageExtras {
+export interface ApplyTriageExtras {
+  locationHint?: string;
+  peopleAffected?: number;
+  specialAssistanceCount?: number;
   evidenceImage?: string;
   evidenceCaption?: string;
   resolvedUnverifiedId?: string;
   submittedCoords?: Coordinates;
 }
 
+export interface CitizenSubmissionPayload {
+  channel?: ReportChannel;
+  text: string;
+  locationHint?: string;
+  peopleAffected?: number;
+  specialAssistanceCount?: number;
+  contactInfo?: string;
+  submittedCoords?: Coordinates;
+  evidenceImage?: string;
+  evidenceCaption?: string;
+  resolvedUnverifiedId?: string;
+}
+
+export type ApiEngineStatus = 'checking' | 'gemini' | 'fallback' | 'offline';
+
 interface FloodContextValue {
+  actorName: string;
   clusters: IncidentCluster[];
   sortedClusters: IncidentCluster[];
   unverifiedReports: UnverifiedReport[];
   units: RescueUnit[];
   decisionLog: DecisionLogEntry[];
   rejectedRecommendationClusterIds: string[];
+  intakeSubmissions: IntakeSubmissionRecord[];
+  persistenceInfo: PersistenceInfo;
+  apiEngineState: ApiEngineStatus;
+  activeGeminiModel: string;
+  refreshApiHealth: () => Promise<void>;
+  reportEngineState: (status: ApiEngineStatus, modelName?: string) => void;
+  isSyncing: boolean;
+  lastSyncError: string | null;
   selectedClusterId: string | null;
   setSelectedClusterId: (id: string | null) => void;
+  refreshSharedState: () => Promise<void>;
   applyTriageResult: (
     channel: ReportChannel,
     text: string,
     reporterLabel: string,
     result: GeminiTriageResponse,
     extras?: ApplyTriageExtras
-  ) => { createdOrUpdatedClusterId: string | null; unverifiedId: string | null };
+  ) => {
+    createdOrUpdatedClusterId: string | null;
+    unverifiedId: string | null;
+    submission: IntakeSubmissionRecord;
+  };
   approveDispatch: (clusterId: string, unitId: string, note?: string) => void;
   rejectRecommendation: (clusterId: string, note?: string) => void;
   reassignUnit: (unitId: string, toClusterId: string, note?: string) => void;
@@ -60,44 +97,53 @@ interface FloodContextValue {
     resolution: 'confirm-flooded' | 'confirm-clear',
     note?: string
   ) => void;
-  resetDemoData: () => void;
+  markClusterCorroborated: (clusterId: string, reason?: string) => void;
+  requestMoreInfoForCluster: (clusterId: string, reason: string) => void;
+  sendClusterForFieldVerification: (clusterId: string, reason?: string) => void;
+  mergeRelatedClusters: (sourceClusterId: string, targetClusterId: string, reason?: string) => void;
+  markClusterFalse: (clusterId: string, mandatoryReason: string) => boolean;
+  closeClusterAfterReview: (clusterId: string, reason?: string) => void;
+  resetDemoData: () => Promise<void>;
 }
 
 const FloodContext = createContext<FloodContextValue | null>(null);
 
-function formatNowIST(): string {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm} IST`;
+function normalizeClientState(raw: unknown): PersistedFloodState {
+  if (!raw || typeof raw !== 'object') {
+    return createSeedState();
+  }
+  const parsed = raw as Partial<PersistedFloodState>;
+  if (
+    !Array.isArray(parsed.clusters) ||
+    !Array.isArray(parsed.unverifiedReports) ||
+    !Array.isArray(parsed.units) ||
+    !Array.isArray(parsed.decisionLog)
+  ) {
+    return createSeedState();
+  }
+  return {
+    clusters: parsed.clusters,
+    unverifiedReports: parsed.unverifiedReports,
+    units: parsed.units,
+    decisionLog: parsed.decisionLog,
+    rejectedRecommendationClusterIds: Array.isArray(parsed.rejectedRecommendationClusterIds)
+      ? parsed.rejectedRecommendationClusterIds
+      : [],
+    intakeSubmissions: Array.isArray(parsed.intakeSubmissions) ? parsed.intakeSubmissions : [],
+    revision: typeof parsed.revision === 'number' ? parsed.revision : 1,
+    updatedAtISO:
+      typeof parsed.updatedAtISO === 'string' ? parsed.updatedAtISO : new Date().toISOString(),
+  };
 }
 
-function loadInitialState(): PersistedState {
+function loadInitialState(): PersistedFloodState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('flood_night_state_v1');
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      if (
-        Array.isArray(parsed.clusters) &&
-        Array.isArray(parsed.unverifiedReports) &&
-        Array.isArray(parsed.units) &&
-        Array.isArray(parsed.decisionLog)
-      ) {
-        return {
-          clusters: parsed.clusters,
-          unverifiedReports: parsed.unverifiedReports,
-          units: parsed.units,
-          decisionLog: parsed.decisionLog,
-          rejectedRecommendationClusterIds: Array.isArray(
-            parsed.rejectedRecommendationClusterIds
-          )
-            ? parsed.rejectedRecommendationClusterIds
-            : [],
-        };
-      }
+      return normalizeClientState(JSON.parse(raw));
     }
   } catch {
-    // Ignore corrupted storage and restore clean seed
+    // Ignore storage access errors
   }
   return {
     clusters: SEED_CLUSTERS,
@@ -105,16 +151,49 @@ function loadInitialState(): PersistedState {
     units: SEED_UNITS,
     decisionLog: SEED_DECISION_LOG,
     rejectedRecommendationClusterIds: [],
+    intakeSubmissions: [],
+    revision: 1,
+    updatedAtISO: new Date().toISOString(),
   };
 }
 
-export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<PersistedState>(() => loadInitialState());
+function getAuthHeaders(): Record<string, string> {
+  try {
+    const token = sessionStorage.getItem('flood_night_officer_token');
+    if (token) {
+      return { Authorization: `Bearer ${token}` };
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return {};
+}
+
+export const FloodProvider: React.FC<{
+  children: React.ReactNode;
+  actorName?: string;
+  onUnauthorized?: () => void;
+}> = ({ children, actorName = 'Duty Officer', onUnauthorized }) => {
+  const [state, setState] = useState<PersistedFloodState>(() => loadInitialState());
+  const [persistenceInfo, setPersistenceInfo] = useState<PersistenceInfo>({
+    mode: 'local-only',
+    sharedAcrossDevices: false,
+    label: 'Connecting to shared command store…',
+  });
+  const [apiEngineState, setApiEngineState] = useState<ApiEngineStatus>('checking');
+  const [activeGeminiModel, setActiveGeminiModel] = useState<string>('gemini-3.5-flash-lite');
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [selectedClusterId, setSelectedClusterId] = useState<string | null>(
     () => state.clusters[0]?.id ?? null
   );
 
+  const stateRef = useRef<PersistedFloodState>(state);
+  const mutationEpochRef = useRef(0);
+  const initialHydratedRef = useRef(false);
+
   useEffect(() => {
+    stateRef.current = state;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -122,240 +201,273 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [state]);
 
+  const refreshApiHealth = useCallback(async () => {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as {
+        ok?: boolean;
+        geminiConfigured?: boolean;
+        model?: string;
+      };
+      if (data.model) {
+        setActiveGeminiModel(data.model);
+      }
+      setApiEngineState(data.geminiConfigured ? 'gemini' : 'fallback');
+    } catch {
+      setApiEngineState('offline');
+    }
+  }, []);
+
+  const reportEngineState = useCallback((status: ApiEngineStatus, modelName?: string) => {
+    setApiEngineState(status);
+    if (modelName) {
+      setActiveGeminiModel(modelName);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshApiHealth();
+  }, [refreshApiHealth]);
+
+  const pushStateToServer = useCallback(
+    async (nextState: PersistedFloodState) => {
+      try {
+        const res = await fetch('/api/state', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAuthHeaders(),
+          },
+          body: JSON.stringify({ state: nextState }),
+        });
+        if (res.status === 401) {
+          onUnauthorized?.();
+          throw new Error('Officer session expired. Please sign in again.');
+        }
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errBody.error || `State save failed (${res.status})`);
+        }
+        const data = (await res.json()) as {
+          state?: PersistedFloodState;
+          persistence?: PersistenceInfo;
+        };
+        if (data.persistence) {
+          setPersistenceInfo(data.persistence);
+        }
+        setLastSyncError(null);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to sync with shared store';
+        setLastSyncError(msg);
+      }
+    },
+    [onUnauthorized]
+  );
+
+  const refreshSharedState = useCallback(async () => {
+    const epochAtStart = mutationEpochRef.current;
+    setIsSyncing(true);
+    try {
+      const res = await fetch('/api/state', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: {
+          ...getAuthHeaders(),
+        },
+      });
+      if (res.status === 401) {
+        onUnauthorized?.();
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as {
+        state?: PersistedFloodState;
+        persistence?: PersistenceInfo;
+      };
+      if (epochAtStart !== mutationEpochRef.current) {
+        return;
+      }
+      if (data.persistence) {
+        setPersistenceInfo(data.persistence);
+      }
+      setLastSyncError(null);
+
+      if (!data.state) return;
+      const serverState = normalizeClientState(data.state);
+      const localState = stateRef.current;
+
+      const latestLiveSub = serverState.intakeSubmissions?.find(
+        (s) => s.aiStatus === 'completed' && s.triage?.source && s.triage.source !== 'deterministic-fallback'
+      );
+      if (latestLiveSub) {
+        setApiEngineState('gemini');
+        setActiveGeminiModel(latestLiveSub.triage.source);
+      } else {
+        setApiEngineState((prev) => {
+          if (prev === 'offline') {
+            void refreshApiHealth();
+          }
+          return prev;
+        });
+      }
+
+      if (data.persistence?.sharedAcrossDevices) {
+        const shouldAdopt =
+          !initialHydratedRef.current ||
+          serverState.revision !== localState.revision ||
+          serverState.updatedAtISO !== localState.updatedAtISO;
+
+        initialHydratedRef.current = true;
+        if (shouldAdopt) {
+          stateRef.current = serverState;
+          setState(serverState);
+          setSelectedClusterId((prev) =>
+            prev && serverState.clusters.some((c) => c.id === prev)
+              ? prev
+              : serverState.clusters[0]?.id ?? null
+          );
+        }
+      } else {
+        initialHydratedRef.current = true;
+        if (serverState.revision > localState.revision) {
+          stateRef.current = serverState;
+          setState(serverState);
+        } else if (localState.revision > serverState.revision) {
+          void pushStateToServer(localState);
+        }
+      }
+    } catch {
+      setPersistenceInfo({
+        mode: 'local-only',
+        sharedAcrossDevices: false,
+        label: 'Browser Storage (Command API offline)',
+      });
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [onUnauthorized, pushStateToServer, refreshApiHealth]);
+
+  useEffect(() => {
+    void refreshSharedState();
+  }, [refreshSharedState]);
+
+  useEffect(() => {
+    if (!persistenceInfo.sharedAcrossDevices) return;
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshSharedState();
+      }
+    }, 2500);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshSharedState();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [persistenceInfo.sharedAcrossDevices, refreshSharedState]);
+
+  const commitState = useCallback(
+    (nextState: PersistedFloodState) => {
+      mutationEpochRef.current += 1;
+      stateRef.current = nextState;
+      setState(nextState);
+      void pushStateToServer(nextState);
+    },
+    [pushStateToServer]
+  );
+
   const sortedClusters = useMemo(() => {
     return [...state.clusters].sort((a, b) => {
-      if (a.status === 'Approved / Dispatched' && b.status !== 'Approved / Dispatched') return 1;
-      if (b.status === 'Approved / Dispatched' && a.status !== 'Approved / Dispatched') return -1;
+      const aDone =
+        a.status === 'Approved / Dispatched' ||
+        a.isClosed ||
+        a.isFalseReport ||
+        deriveClusterVerificationStatus(a) === 'Closed after officer review' ||
+        deriveClusterVerificationStatus(a) === 'Marked false after review';
+      const bDone =
+        b.status === 'Approved / Dispatched' ||
+        b.isClosed ||
+        b.isFalseReport ||
+        deriveClusterVerificationStatus(b) === 'Closed after officer review' ||
+        deriveClusterVerificationStatus(b) === 'Marked false after review';
+      if (aDone && !bDone) return 1;
+      if (bDone && !aDone) return -1;
       return b.priorityScore - a.priorityScore;
     });
   }, [state.clusters]);
 
-  const applyTriageResult = (
-    channel: ReportChannel,
-    text: string,
-    reporterLabel: string,
-    result: GeminiTriageResponse,
-    extras?: ApplyTriageExtras
-  ) => {
-    const timestamp = formatNowIST();
-    let createdOrUpdatedClusterId: string | null = null;
-    let unverifiedId: string | null = null;
-
-    setState((prev) => {
-      const totalReports =
-        prev.clusters.reduce((sum, c) => sum + c.reports.length, 0) +
-        prev.unverifiedReports.length;
-      const nextRptId = `RPT-${String(totalReports + 1).padStart(3, '0')}`;
-
-      const formattedSourceLabel = (() => {
-        const trimmed = reporterLabel.trim();
-        if (channel === 'Citizen Web Portal') {
-          return trimmed ? `Citizen Web Portal (${trimmed})` : 'Citizen Web Portal';
-        }
-        return trimmed || `${channel} Live Intake`;
-      })();
-
-      if (result.action === 'ROUTED_TO_NEEDS_VERIFICATION') {
-        const nextUnvId = `UNV-${String(prev.unverifiedReports.length + 1).padStart(3, '0')}`;
-        unverifiedId = nextUnvId;
-        const newUnverified: UnverifiedReport = {
-          id: nextUnvId,
+  const applyTriageResult = useCallback(
+    (
+      channel: ReportChannel,
+      text: string,
+      reporterLabel: string,
+      result: GeminiTriageResponse,
+      extras?: ApplyTriageExtras
+    ) => {
+      const outcome = applyTriageToState(
+        stateRef.current,
+        {
           channel,
           text,
-          timestamp,
-          reporterLabel:
-            channel === 'Citizen Web Portal'
-              ? formattedSourceLabel
-              : reporterLabel.trim() || `${channel} Citizen`,
-          incidentType: result.extracted.incidentType,
-          peopleAtRisk: result.extracted.peopleAtRisk,
-          urgency: result.extracted.urgency,
-          missingInfo: result.extracted.missingInfo,
-          reasoning: result.reasoning,
-          isSeeded: false,
-          linkedClusterId: null,
+          reporterLabel,
+          locationHint: extras?.locationHint,
+          peopleAffected: extras?.peopleAffected,
+          specialAssistanceCount: extras?.specialAssistanceCount,
           evidenceImage: extras?.evidenceImage,
           evidenceCaption: extras?.evidenceCaption,
-        };
-        return {
-          ...prev,
-          unverifiedReports: extras?.resolvedUnverifiedId
-            ? [
-                newUnverified,
-                ...prev.unverifiedReports.filter((u) => u.id !== extras.resolvedUnverifiedId),
-              ]
-            : [newUnverified, ...prev.unverifiedReports],
-        };
+          resolvedUnverifiedId: extras?.resolvedUnverifiedId,
+          submittedCoords: extras?.submittedCoords,
+        },
+        result
+      );
+
+      commitState(outcome.nextState);
+      if (result.source !== 'deterministic-fallback') {
+        setApiEngineState('gemini');
+        setActiveGeminiModel(result.source);
+      } else {
+        setApiEngineState('fallback');
       }
 
-      const newReport: RawReport = {
-        id: nextRptId,
-        channel,
-        text,
-        timestamp,
-        reporterLabel: formattedSourceLabel,
-        isSeeded: false,
-        evidenceImage: extras?.evidenceImage,
-        evidenceCaption: extras?.evidenceCaption,
-      };
-
-      if (result.action === 'MERGED_INTO_CLUSTER' && result.targetClusterId) {
-        const targetExists = prev.clusters.some((c) => c.id === result.targetClusterId);
-        if (targetExists) {
-          createdOrUpdatedClusterId = result.targetClusterId;
-          const updatedClusters = prev.clusters.map((cluster) => {
-            if (cluster.id !== result.targetClusterId) return cluster;
-
-            const updatedReports = [newReport, ...cluster.reports];
-            const updatedContradictions = result.contradictionDetected
-              ? [
-                  {
-                    id: `CTR-${String(cluster.contradictions.length + 2).padStart(3, '0')}`,
-                    summary:
-                      result.contradictionSummary ??
-                      `Conflicting report ${nextRptId} vs existing reports in ${cluster.id}.`,
-                    reportAId: cluster.reports[0]?.id ?? 'PRIOR',
-                    reportBId: nextRptId,
-                    severity: 'high' as const,
-                  },
-                  ...cluster.contradictions,
-                ]
-              : cluster.contradictions;
-
-            let nextStatus: ClusterStatus = cluster.status;
-            if (updatedContradictions.length > 0 && cluster.status !== 'Approved / Dispatched') {
-              nextStatus = 'Contradiction Flagged';
-            } else if (cluster.status !== 'Approved / Dispatched') {
-              nextStatus =
-                result.reliabilityScore >= 75 ? 'High Reliability' : 'Needs Verification';
-            }
-
-            const updatedPeople = result.contradictionDetected
-              ? cluster.peopleAtRisk
-              : Math.max(
-                  cluster.peopleAtRisk,
-                  cluster.peopleAtRisk + Math.min(result.extracted.peopleAtRisk, 10)
-                );
-
-            const updatedVulnerable = Math.max(
-              cluster.vulnerableCount,
-              cluster.vulnerableCount + result.extracted.vulnerableCount
-            );
-
-            const nextPriority = computePriorityScore({
-              urgency: result.extracted.urgency === 'Critical' ? 'Critical' : cluster.urgency,
-              reliabilityScore: result.reliabilityScore,
-              peopleAtRisk: updatedPeople,
-              vulnerableCount: updatedVulnerable,
-              contradictions: updatedContradictions,
-            });
-
-            return {
-              ...cluster,
-              status: nextStatus,
-              reliabilityScore: result.reliabilityScore,
-              reliabilityBreakdown: result.reliabilityBreakdown,
-              peopleAtRisk: updatedPeople,
-              vulnerableCount: updatedVulnerable,
-              priorityScore: nextPriority,
-              contradictions: updatedContradictions,
-              reports: updatedReports,
-              whyFirst: result.whyFirst || cluster.whyFirst,
-              missingInfo:
-                result.extracted.missingInfo.length > 0
-                  ? Array.from(new Set([...cluster.missingInfo, ...result.extracted.missingInfo]))
-                  : cluster.missingInfo,
-              updatedAt: timestamp,
-            };
-          });
-
-          return {
-            ...prev,
-            clusters: updatedClusters,
-            unverifiedReports: extras?.resolvedUnverifiedId
-              ? prev.unverifiedReports.filter((u) => u.id !== extras.resolvedUnverifiedId)
-              : prev.unverifiedReports,
-            rejectedRecommendationClusterIds: prev.rejectedRecommendationClusterIds.filter(
-              (id) => id !== result.targetClusterId
-            ),
-          };
-        }
+      if (outcome.createdOrUpdatedClusterId) {
+        setSelectedClusterId(outcome.createdOrUpdatedClusterId);
       }
-
-      const nextClusterId = `FLD-${String(prev.clusters.length + 1).padStart(3, '0')}`;
-      createdOrUpdatedClusterId = nextClusterId;
-
-      const coords =
-        result.extracted.approxCoords ??
-        extras?.submittedCoords ?? { lat: 17.4126, lng: 78.541 };
-      const nextStatus: ClusterStatus = result.contradictionDetected
-        ? 'Contradiction Flagged'
-        : result.reliabilityScore >= 75
-          ? 'High Reliability'
-          : 'Needs Verification';
-
-      const newCluster: IncidentCluster = {
-        id: nextClusterId,
-        title: result.suggestedClusterTitle || result.extracted.landmark || 'New Flood Incident',
-        neighborhood: result.extracted.neighborhood || 'Hyderabad',
-        incidentType: result.extracted.incidentType,
-        status: nextStatus,
-        reliabilityScore: result.reliabilityScore,
-        reliabilityBreakdown: result.reliabilityBreakdown,
-        urgency: result.extracted.urgency,
-        priorityScore: computePriorityScore({
-          urgency: result.extracted.urgency,
-          reliabilityScore: result.reliabilityScore,
-          peopleAtRisk: result.extracted.peopleAtRisk,
-          vulnerableCount: result.extracted.vulnerableCount,
-          contradictions: result.contradictionDetected ? [1] : [],
-        }),
-        peopleAtRisk: result.extracted.peopleAtRisk,
-        vulnerableCount: result.extracted.vulnerableCount,
-        coords,
-        landmark: result.extracted.landmark || result.suggestedClusterTitle,
-        missingInfo: result.extracted.missingInfo,
-        contradictions: result.contradictionDetected
-          ? [
-              {
-                id: 'CTR-NEW',
-                summary: result.contradictionSummary || 'Contradiction detected in intake.',
-                reportAId: nextRptId,
-                reportBId: nextRptId,
-                severity: 'moderate',
-              },
-            ]
-          : [],
-        reports: [newReport],
-        whyFirst: result.whyFirst,
-        assignedUnitId: null,
-        assignedUnitLabel: null,
-        isSeeded: false,
-        updatedAt: timestamp,
-      };
 
       return {
-        ...prev,
-        clusters: [newCluster, ...prev.clusters],
-        unverifiedReports: extras?.resolvedUnverifiedId
-          ? prev.unverifiedReports.filter((u) => u.id !== extras.resolvedUnverifiedId)
-          : prev.unverifiedReports,
+        createdOrUpdatedClusterId: outcome.createdOrUpdatedClusterId,
+        unverifiedId: outcome.unverifiedId,
+        submission: outcome.submission,
       };
-    });
+    },
+    [commitState]
+  );
 
-    if (createdOrUpdatedClusterId) {
-      setSelectedClusterId(createdOrUpdatedClusterId);
-    }
-
-    return { createdOrUpdatedClusterId, unverifiedId };
-  };
-
-  const approveDispatch = (clusterId: string, unitId: string, note?: string) => {
-    const timestamp = formatNowIST();
-    setState((prev) => {
+  const approveDispatch = useCallback(
+    (clusterId: string, unitId: string, note?: string) => {
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
       const unit = prev.units.find((u) => u.id === unitId);
       const cluster = prev.clusters.find((c) => c.id === clusterId);
-      if (!unit || !cluster) return prev;
+      if (!unit || !cluster) return;
+
+      const reason =
+        note?.trim() || `Officer approved ${unit.name} deployment to ${cluster.neighborhood}.`;
 
       const updatedUnits = prev.units.map((u) =>
         u.id === unitId ? { ...u, status: 'Dispatched' as const, assignedClusterId: clusterId } : u
@@ -366,6 +478,10 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? {
               ...c,
               status: 'Approved / Dispatched' as const,
+              verificationStatus: 'Field verified' as const,
+              verifiedBy: actorName,
+              verifiedAt: timestamp,
+              verificationNote: reason,
               assignedUnitId: unit.id,
               assignedUnitLabel: unit.name,
               updatedAt: timestamp,
@@ -376,15 +492,17 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const logEntry: DecisionLogEntry = {
         id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
         timestamp,
+        actor: actorName,
         officerAction: 'Approved Dispatch',
         clusterId: cluster.id,
         clusterTitle: cluster.title,
         unitId: unit.id,
         unitName: unit.name,
-        note: note?.trim() || `Officer approved ${unit.name} deployment to ${cluster.neighborhood}.`,
+        note: reason,
+        reason,
       };
 
-      return {
+      commitState({
         ...prev,
         units: updatedUnits,
         clusters: updatedClusters,
@@ -392,43 +510,58 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         rejectedRecommendationClusterIds: prev.rejectedRecommendationClusterIds.filter(
           (id) => id !== clusterId
         ),
-      };
-    });
-  };
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
 
-  const rejectRecommendation = (clusterId: string, note?: string) => {
-    const timestamp = formatNowIST();
-    setState((prev) => {
+  const rejectRecommendation = useCallback(
+    (clusterId: string, note?: string) => {
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
       const cluster = prev.clusters.find((c) => c.id === clusterId);
-      if (!cluster) return prev;
+      if (!cluster) return;
+
+      const reason =
+        note?.trim() ||
+        `Officer declined AI recommendation for ${cluster.neighborhood}; resource kept available for alternative ward.`;
 
       const logEntry: DecisionLogEntry = {
         id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
         timestamp,
+        actor: actorName,
         officerAction: 'Rejected Recommendation',
         clusterId: cluster.id,
         clusterTitle: cluster.title,
-        note:
-          note?.trim() ||
-          `Officer declined AI recommendation for ${cluster.neighborhood}; resource kept available for alternative ward.`,
+        note: reason,
+        reason,
       };
 
-      return {
+      commitState({
         ...prev,
         rejectedRecommendationClusterIds: Array.from(
           new Set([...prev.rejectedRecommendationClusterIds, clusterId])
         ),
         decisionLog: [logEntry, ...prev.decisionLog],
-      };
-    });
-  };
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
 
-  const reassignUnit = (unitId: string, toClusterId: string, note?: string) => {
-    const timestamp = formatNowIST();
-    setState((prev) => {
+  const reassignUnit = useCallback(
+    (unitId: string, toClusterId: string, note?: string) => {
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
       const unit = prev.units.find((u) => u.id === unitId);
       const toCluster = prev.clusters.find((c) => c.id === toClusterId);
-      if (!unit || !toCluster) return prev;
+      if (!unit || !toCluster) return;
+
+      const reason =
+        note?.trim() || `Reassigned ${unit.name} to ${toCluster.title} (${toCluster.neighborhood}).`;
 
       const updatedUnits = prev.units.map((u) =>
         u.id === unitId
@@ -456,6 +589,7 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return {
             ...c,
             status: 'Approved / Dispatched' as const,
+            verificationStatus: 'Field verified' as const,
             assignedUnitId: unit.id,
             assignedUnitLabel: unit.name,
             updatedAt: timestamp,
@@ -467,17 +601,17 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const logEntry: DecisionLogEntry = {
         id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
         timestamp,
+        actor: actorName,
         officerAction: 'Reassigned Resource',
         clusterId: toCluster.id,
         clusterTitle: toCluster.title,
         unitId: unit.id,
         unitName: unit.name,
-        note:
-          note?.trim() ||
-          `Reassigned ${unit.name} to ${toCluster.title} (${toCluster.neighborhood}).`,
+        note: reason,
+        reason,
       };
 
-      return {
+      commitState({
         ...prev,
         units: updatedUnits,
         clusters: updatedClusters,
@@ -485,15 +619,19 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         rejectedRecommendationClusterIds: prev.rejectedRecommendationClusterIds.filter(
           (id) => id !== toClusterId
         ),
-      };
-    });
-  };
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
 
-  const requestVerification = (clusterId: string, note?: string) => {
-    const timestamp = formatNowIST();
-    setState((prev) => {
+  const requestVerification = useCallback(
+    (clusterId: string, note?: string) => {
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
       const cluster = prev.clusters.find((c) => c.id === clusterId);
-      if (!cluster) return prev;
+      if (!cluster) return;
 
       const verificationNote =
         note?.trim() || 'Field patrol / GHMC ward desk requested to confirm water depth & access.';
@@ -506,6 +644,7 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             c.contradictions.length > 0
               ? ('Contradiction Flagged' as const)
               : ('Needs Verification' as const),
+          verificationStatus: 'Needs verification' as ReportVerificationStatus,
           missingInfo: Array.from(new Set([...c.missingInfo, verificationNote])),
           updatedAt: timestamp,
         };
@@ -514,29 +653,31 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const logEntry: DecisionLogEntry = {
         id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
         timestamp,
+        actor: actorName,
         officerAction: 'Requested Verification',
         clusterId: cluster.id,
         clusterTitle: cluster.title,
         note: verificationNote,
+        reason: verificationNote,
       };
 
-      return {
+      commitState({
         ...prev,
         clusters: updatedClusters,
         decisionLog: [logEntry, ...prev.decisionLog],
-      };
-    });
-  };
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
 
-  const resolveContradiction = (
-    clusterId: string,
-    resolution: 'confirm-flooded' | 'confirm-clear',
-    note?: string
-  ) => {
-    const timestamp = formatNowIST();
-    setState((prev) => {
+  const resolveContradiction = useCallback(
+    (clusterId: string, resolution: 'confirm-flooded' | 'confirm-clear', note?: string) => {
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
       const cluster = prev.clusters.find((c) => c.id === clusterId);
-      if (!cluster) return prev;
+      if (!cluster) return;
 
       const updatedConsistency = resolution === 'confirm-flooded' ? 16 : 14;
       const updatedBreakdown = {
@@ -561,6 +702,9 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? 'High Reliability'
             : 'Needs Verification';
 
+      const nextVerificationStatus: ReportVerificationStatus =
+        resolution === 'confirm-flooded' ? 'Field verified' : 'Closed after officer review';
+
       const nextUrgency = resolution === 'confirm-clear' ? 'Low' : cluster.urgency;
       const nextPriority = computePriorityScore({
         urgency: nextUrgency,
@@ -581,6 +725,10 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? {
               ...c,
               status: nextStatus,
+              verificationStatus: nextVerificationStatus,
+              verifiedBy: actorName,
+              verifiedAt: timestamp,
+              verificationNote: resolvedNote,
               urgency: nextUrgency,
               reliabilityScore: updatedScore,
               reliabilityBreakdown: updatedBreakdown,
@@ -598,55 +746,458 @@ export const FloodProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const logEntry: DecisionLogEntry = {
         id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
         timestamp,
+        actor: actorName,
         officerAction: 'Resolved Contradiction',
         clusterId: cluster.id,
         clusterTitle: cluster.title,
         note: resolvedNote,
+        reason: resolvedNote,
       };
 
-      return {
+      commitState({
         ...prev,
         clusters: updatedClusters,
         decisionLog: [logEntry, ...prev.decisionLog],
-      };
-    });
-  };
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
 
-  const resetDemoData = () => {
-    const fresh: PersistedState = {
-      clusters: SEED_CLUSTERS,
-      unverifiedReports: SEED_UNVERIFIED_REPORTS,
-      units: SEED_UNITS,
-      decisionLog: SEED_DECISION_LOG,
-      rejectedRecommendationClusterIds: [],
-    };
-    setState(fresh);
-    setSelectedClusterId(SEED_CLUSTERS[0]?.id ?? null);
+  const markClusterCorroborated = useCallback(
+    (clusterId: string, reason?: string) => {
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
+      const cluster = prev.clusters.find((c) => c.id === clusterId);
+      if (!cluster) return;
+
+      const auditReason =
+        reason?.trim() || `Officer confirmed independent corroboration for ${cluster.landmark}.`;
+
+      const updatedClusters = prev.clusters.map((c) => {
+        if (c.id !== clusterId) return c;
+        const boostedCorrob = Math.max(c.reliabilityBreakdown.corroboration, 26);
+        const nextBreakdown = { ...c.reliabilityBreakdown, corroboration: boostedCorrob };
+        const nextScore = Math.min(
+          100,
+          nextBreakdown.corroboration +
+            nextBreakdown.specificity +
+            nextBreakdown.consistency +
+            nextBreakdown.recency
+        );
+        return {
+          ...c,
+          status:
+            c.status === 'Approved / Dispatched'
+              ? ('Approved / Dispatched' as const)
+              : ('High Reliability' as const),
+          verificationStatus: 'Corroborated' as const,
+          verifiedBy: actorName,
+          verifiedAt: timestamp,
+          verificationNote: auditReason,
+          isClosed: false,
+          isFalseReport: false,
+          reliabilityBreakdown: nextBreakdown,
+          reliabilityScore: nextScore,
+          priorityScore: computePriorityScore({
+            urgency: c.urgency,
+            reliabilityScore: nextScore,
+            peopleAtRisk: c.peopleAtRisk,
+            vulnerableCount: c.vulnerableCount,
+            contradictions: c.contradictions,
+          }),
+          updatedAt: timestamp,
+        };
+      });
+
+      const updatedSubmissions = (prev.intakeSubmissions ?? []).map((s) =>
+        s.targetClusterId === clusterId ? { ...s, verificationStatus: 'Corroborated' as const } : s
+      );
+
+      const logEntry: DecisionLogEntry = {
+        id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
+        timestamp,
+        actor: actorName,
+        officerAction: 'Marked Corroborated',
+        clusterId: cluster.id,
+        clusterTitle: cluster.title,
+        note: auditReason,
+        reason: auditReason,
+      };
+
+      commitState({
+        ...prev,
+        clusters: updatedClusters,
+        intakeSubmissions: updatedSubmissions,
+        decisionLog: [logEntry, ...prev.decisionLog],
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
+
+  const requestMoreInfoForCluster = useCallback(
+    (clusterId: string, reason: string) => {
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
+      const cluster = prev.clusters.find((c) => c.id === clusterId);
+      if (!cluster) return;
+
+      const auditReason =
+        reason.trim() || `Officer requested callback / street details for ${cluster.id}.`;
+
+      const updatedClusters = prev.clusters.map((c) =>
+        c.id === clusterId
+          ? {
+              ...c,
+              status:
+                c.contradictions.length > 0
+                  ? ('Contradiction Flagged' as const)
+                  : ('Needs Verification' as const),
+              verificationStatus: 'Needs verification' as const,
+              missingInfo: Array.from(new Set([...c.missingInfo, auditReason])),
+              updatedAt: timestamp,
+            }
+          : c
+      );
+
+      const logEntry: DecisionLogEntry = {
+        id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
+        timestamp,
+        actor: actorName,
+        officerAction: 'Requested More Information',
+        clusterId: cluster.id,
+        clusterTitle: cluster.title,
+        note: auditReason,
+        reason: auditReason,
+      };
+
+      commitState({
+        ...prev,
+        clusters: updatedClusters,
+        decisionLog: [logEntry, ...prev.decisionLog],
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
+
+  const sendClusterForFieldVerification = useCallback(
+    (clusterId: string, reason?: string) => {
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
+      const cluster = prev.clusters.find((c) => c.id === clusterId);
+      if (!cluster) return;
+
+      const auditReason =
+        reason?.trim() ||
+        `GHMC ward scout dispatched for physical verification at ${cluster.landmark}.`;
+
+      const updatedClusters = prev.clusters.map((c) =>
+        c.id === clusterId
+          ? {
+              ...c,
+              status:
+                c.status === 'Approved / Dispatched'
+                  ? ('Approved / Dispatched' as const)
+                  : c.contradictions.length > 0
+                    ? ('Contradiction Flagged' as const)
+                    : ('Needs Verification' as const),
+              verificationStatus: 'Needs verification' as const,
+              missingInfo: Array.from(new Set([...c.missingInfo, auditReason])),
+              updatedAt: timestamp,
+            }
+          : c
+      );
+
+      const logEntry: DecisionLogEntry = {
+        id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
+        timestamp,
+        actor: actorName,
+        officerAction: 'Sent for Field Verification',
+        clusterId: cluster.id,
+        clusterTitle: cluster.title,
+        note: auditReason,
+        reason: auditReason,
+      };
+
+      commitState({
+        ...prev,
+        clusters: updatedClusters,
+        decisionLog: [logEntry, ...prev.decisionLog],
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
+
+  const mergeRelatedClusters = useCallback(
+    (sourceClusterId: string, targetClusterId: string, reason?: string) => {
+      if (sourceClusterId === targetClusterId) return;
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
+      const source = prev.clusters.find((c) => c.id === sourceClusterId);
+      const target = prev.clusters.find((c) => c.id === targetClusterId);
+      if (!source || !target) return;
+
+      const auditReason =
+        reason?.trim() ||
+        `Officer merged related reports from ${source.id} (${source.title}) into ${target.id} (${target.title}).`;
+
+      const mergedReportIds = new Set(target.reports.map((r) => r.id));
+      const newReports = source.reports.filter((r) => !mergedReportIds.has(r.id));
+
+      const updatedClusters = prev.clusters
+        .filter((c) => c.id !== sourceClusterId)
+        .map((c) => {
+          if (c.id !== targetClusterId) return c;
+          return {
+            ...c,
+            reports: [...newReports, ...c.reports],
+            verificationStatus:
+              c.status === 'Approved / Dispatched'
+                ? ('Field verified' as const)
+                : ('Corroborated' as const),
+            updatedAt: timestamp,
+            whyFirst: `${c.whyFirst} (${auditReason})`,
+          };
+        });
+
+      const updatedSubmissions = (prev.intakeSubmissions ?? []).map((s) =>
+        s.targetClusterId === sourceClusterId
+          ? { ...s, targetClusterId, matchedClusterTitle: target.title }
+          : s
+      );
+
+      const logEntry: DecisionLogEntry = {
+        id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
+        timestamp,
+        actor: actorName,
+        officerAction: 'Merged Reports',
+        clusterId: target.id,
+        clusterTitle: target.title,
+        note: auditReason,
+        reason: auditReason,
+      };
+
+      setSelectedClusterId(target.id);
+      commitState({
+        ...prev,
+        clusters: updatedClusters,
+        intakeSubmissions: updatedSubmissions,
+        decisionLog: [logEntry, ...prev.decisionLog],
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
+
+  const markClusterFalse = useCallback(
+    (clusterId: string, mandatoryReason: string): boolean => {
+      const cleanedReason = mandatoryReason.trim();
+      if (cleanedReason.length < 5) {
+        return false;
+      }
+
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
+      const cluster = prev.clusters.find((c) => c.id === clusterId);
+      if (!cluster) return false;
+
+      // Release assigned unit if one was allocated
+      const updatedUnits = cluster.assignedUnitId
+        ? prev.units.map((u) =>
+            u.id === cluster.assignedUnitId
+              ? { ...u, status: 'Available' as const, assignedClusterId: null }
+              : u
+          )
+        : prev.units;
+
+      const updatedClusters = prev.clusters.map((c) =>
+        c.id === clusterId
+          ? {
+              ...c,
+              verificationStatus: 'Marked false after review' as const,
+              isFalseReport: true,
+              isClosed: true,
+              verifiedBy: actorName,
+              verifiedAt: timestamp,
+              verificationNote: cleanedReason,
+              assignedUnitId: null,
+              assignedUnitLabel: null,
+              priorityScore: 10,
+              updatedAt: timestamp,
+            }
+          : c
+      );
+
+      const updatedSubmissions = (prev.intakeSubmissions ?? []).map((s) =>
+        s.targetClusterId === clusterId
+          ? { ...s, verificationStatus: 'Marked false after review' as const }
+          : s
+      );
+
+      const logEntry: DecisionLogEntry = {
+        id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
+        timestamp,
+        actor: actorName,
+        officerAction: 'Marked False',
+        clusterId: cluster.id,
+        clusterTitle: cluster.title,
+        note: cleanedReason,
+        reason: cleanedReason,
+      };
+
+      commitState({
+        ...prev,
+        units: updatedUnits,
+        clusters: updatedClusters,
+        intakeSubmissions: updatedSubmissions,
+        decisionLog: [logEntry, ...prev.decisionLog],
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+      return true;
+    },
+    [actorName, commitState]
+  );
+
+  const closeClusterAfterReview = useCallback(
+    (clusterId: string, reason?: string) => {
+      const prev = stateRef.current;
+      const timestamp = formatNowIST();
+      const cluster = prev.clusters.find((c) => c.id === clusterId);
+      if (!cluster) return;
+
+      const auditReason =
+        reason?.trim() || `Officer closed incident ${cluster.id} after verification review.`;
+
+      const updatedClusters = prev.clusters.map((c) =>
+        c.id === clusterId
+          ? {
+              ...c,
+              verificationStatus: 'Closed after officer review' as const,
+              isClosed: true,
+              verifiedBy: actorName,
+              verifiedAt: timestamp,
+              verificationNote: auditReason,
+              priorityScore: Math.min(c.priorityScore, 20),
+              updatedAt: timestamp,
+            }
+          : c
+      );
+
+      const updatedSubmissions = (prev.intakeSubmissions ?? []).map((s) =>
+        s.targetClusterId === clusterId
+          ? { ...s, verificationStatus: 'Closed after officer review' as const }
+          : s
+      );
+
+      const logEntry: DecisionLogEntry = {
+        id: `LOG-${String(prev.decisionLog.length + 1).padStart(3, '0')}`,
+        timestamp,
+        actor: actorName,
+        officerAction: 'Closed After Review',
+        clusterId: cluster.id,
+        clusterTitle: cluster.title,
+        note: auditReason,
+        reason: auditReason,
+      };
+
+      commitState({
+        ...prev,
+        clusters: updatedClusters,
+        intakeSubmissions: updatedSubmissions,
+        decisionLog: [logEntry, ...prev.decisionLog],
+        revision: (prev.revision ?? 1) + 1,
+        updatedAtISO: new Date().toISOString(),
+      });
+    },
+    [actorName, commitState]
+  );
+
+  const resetDemoData = useCallback(async () => {
+    mutationEpochRef.current += 1;
     try {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem('flood_night_state_v1');
     } catch {
       // Ignore
     }
-  };
+
+    try {
+      const res = await fetch('/api/reset', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          ...getAuthHeaders(),
+        },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          state?: PersistedFloodState;
+          persistence?: PersistenceInfo;
+        };
+        if (data.persistence) {
+          setPersistenceInfo(data.persistence);
+        }
+        if (data.state) {
+          const fresh = normalizeClientState(data.state);
+          stateRef.current = fresh;
+          setState(fresh);
+          setSelectedClusterId(fresh.clusters[0]?.id ?? null);
+          setLastSyncError(null);
+          return;
+        }
+      }
+    } catch {
+      // Fall through to local reset
+    }
+
+    const fresh = createSeedState();
+    stateRef.current = fresh;
+    setState(fresh);
+    setSelectedClusterId(fresh.clusters[0]?.id ?? null);
+  }, []);
 
   return (
     <FloodContext.Provider
       value={{
+        actorName,
         clusters: state.clusters,
         sortedClusters,
         unverifiedReports: state.unverifiedReports,
         units: state.units,
         decisionLog: state.decisionLog,
         rejectedRecommendationClusterIds: state.rejectedRecommendationClusterIds,
+        intakeSubmissions: state.intakeSubmissions,
+        persistenceInfo,
+        apiEngineState,
+        activeGeminiModel,
+        refreshApiHealth,
+        reportEngineState,
+        isSyncing,
+        lastSyncError,
         selectedClusterId,
         setSelectedClusterId,
+        refreshSharedState,
         applyTriageResult,
         approveDispatch,
         rejectRecommendation,
         reassignUnit,
         requestVerification,
         resolveContradiction,
+        markClusterCorroborated,
+        requestMoreInfoForCluster,
+        sendClusterForFieldVerification,
+        mergeRelatedClusters,
+        markClusterFalse,
+        closeClusterAfterReview,
         resetDemoData,
       }}
     >

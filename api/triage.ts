@@ -1,8 +1,10 @@
+import { getOfficerSessionFromRequest } from '../server/auth.js';
 import { triageReportWithGemini } from '../server/gemini.js';
-import type { TriageRequestPayload } from '../src/types/flood.js';
+import type { Coordinates, TriageRequestPayload } from '../src/types/flood.js';
 
 interface VercelReq {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
   body?: Partial<TriageRequestPayload>;
 }
 
@@ -11,7 +13,27 @@ interface VercelRes {
   json: (data: unknown) => void;
 }
 
+function parseCoords(raw: unknown): Coordinates | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as { lat?: unknown; lng?: unknown };
+  if (
+    typeof obj.lat === 'number' &&
+    typeof obj.lng === 'number' &&
+    Number.isFinite(obj.lat) &&
+    Number.isFinite(obj.lng)
+  ) {
+    return { lat: obj.lat, lng: obj.lng };
+  }
+  return undefined;
+}
+
 export default async function handler(req: VercelReq, res: VercelRes) {
+  const session = getOfficerSessionFromRequest(req);
+  if (!session) {
+    res.status(401).json({ error: 'Officer authentication required.' });
+    return;
+  }
+
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;
@@ -23,22 +45,22 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     return;
   }
 
-  const validCoords =
-    body.submittedCoords &&
-    typeof body.submittedCoords.lat === 'number' &&
-    typeof body.submittedCoords.lng === 'number' &&
-    Number.isFinite(body.submittedCoords.lat) &&
-    Number.isFinite(body.submittedCoords.lng)
-      ? { lat: body.submittedCoords.lat, lng: body.submittedCoords.lng }
-      : undefined;
-
   try {
     const result = await triageReportWithGemini({
-      channel: body.channel ?? 'WhatsApp',
+      channel: body.channel ?? 'Citizen Web Portal',
       text: body.text.trim(),
       reporterLabel: body.reporterLabel,
       locationHint: typeof body.locationHint === 'string' ? body.locationHint.trim() : undefined,
-      submittedCoords: validCoords,
+      submittedCoords: parseCoords(body.submittedCoords),
+      peopleAffected:
+        typeof body.peopleAffected === 'number' && Number.isFinite(body.peopleAffected)
+          ? Math.max(0, Math.round(body.peopleAffected))
+          : undefined,
+      specialAssistanceCount:
+        typeof body.specialAssistanceCount === 'number' &&
+        Number.isFinite(body.specialAssistanceCount)
+          ? Math.max(0, Math.round(body.specialAssistanceCount))
+          : undefined,
       hasEvidenceImage: Boolean(body.hasEvidenceImage),
       existingClusters: Array.isArray(body.existingClusters) ? body.existingClusters : [],
     });

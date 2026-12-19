@@ -16,12 +16,14 @@ import {
   PanelRightClose,
   Phone,
   Radio,
+  Send,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import { useFlood } from '../context/FloodContext';
 import type { IncidentCluster, ReportChannel } from '../types/flood';
 import { buildDispatchRecommendations } from '../utils/triageLogic';
+import { deriveClusterVerificationStatus } from '../utils/trustVerification';
 import { ReliabilityGauge } from './ReliabilityGauge';
 import { SeverityBadge } from './SeverityBadge';
 import { StatusBadge } from './StatusBadge';
@@ -36,6 +38,7 @@ interface IncidentIntelligencePanelProps {
 
 const CHANNEL_ICON: Record<ReportChannel, React.ReactNode> = {
   WhatsApp: <MessageCircle className="w-3 h-3" strokeWidth={1.65} />,
+  Telegram: <Send className="w-3 h-3" strokeWidth={1.65} />,
   'Phone Call': <Phone className="w-3 h-3" strokeWidth={1.65} />,
   'Social Media': <Radio className="w-3 h-3" strokeWidth={1.65} />,
   Helpline: <ShieldCheck className="w-3 h-3" strokeWidth={1.65} />,
@@ -97,9 +100,28 @@ export const IncidentIntelligencePanel: React.FC<IncidentIntelligencePanelProps>
     rejectedRecommendationClusterIds,
     resolveContradiction,
     requestVerification,
+    markClusterCorroborated,
+    requestMoreInfoForCluster,
+    sendClusterForFieldVerification,
+    mergeRelatedClusters,
+    markClusterFalse,
+    closeClusterAfterReview,
   } = useFlood();
 
   const [copiedCoords, setCopiedCoords] = useState(false);
+  const [activeActionMode, setActiveActionMode] = useState<
+    null | 'request-info' | 'mark-false' | 'merge'
+  >(null);
+  const [actionReason, setActionReason] = useState('');
+  const [mergeTargetId, setMergeTargetId] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveActionMode(null);
+    setActionReason('');
+    setMergeTargetId('');
+    setActionError(null);
+  }, [cluster?.id]);
 
   const recommendation = useMemo(() => {
     if (!cluster) return null;
@@ -143,6 +165,20 @@ export const IncidentIntelligencePanel: React.FC<IncidentIntelligencePanelProps>
             </span>
             <SeverityBadge urgency={cluster.urgency} size="xs" />
             <StatusBadge status={cluster.status} size="xs" />
+            <span
+              title="Independent human verification status"
+              className={`px-1.5 py-[1px] rounded border text-[10px] font-semibold ${
+                deriveClusterVerificationStatus(cluster) === 'Corroborated' ||
+                deriveClusterVerificationStatus(cluster) === 'Field verified'
+                  ? 'bg-[#E8F1EC] border-[#4A6B5D]/30 text-[#2F5A45] dark:bg-[#1F2D26] dark:border-[#88A995]/35 dark:text-[#9CC0AA]'
+                  : deriveClusterVerificationStatus(cluster) === 'Marked false after review' ||
+                      deriveClusterVerificationStatus(cluster) === 'Contradictory information'
+                    ? 'bg-[#F8ECE8] border-[#B85D43]/35 text-[#9A3F29] dark:bg-[#2E201C] dark:border-[#D17B62]/40 dark:text-[#E59B85]'
+                    : 'bg-[#FEF5E4] border-[#C18A32]/35 text-[#8F6114] dark:bg-[#2B2417] dark:border-[#D6A146]/40 dark:text-[#E6B96C]'
+              }`}
+            >
+              {deriveClusterVerificationStatus(cluster)}
+            </span>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
@@ -324,11 +360,11 @@ export const IncidentIntelligencePanel: React.FC<IncidentIntelligencePanelProps>
           </div>
         )}
 
-        {/* AI Triage Rationale */}
+        {/* AI Triage Rationale (Explicitly separated from Verified Facts) */}
         <div className="rounded-md border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] p-3">
           <div className="flex items-center justify-between gap-2 mb-1">
             <span className="text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
-              Triage Rationale
+              AI Assessment &amp; Triage Rationale
             </span>
             <span className="text-[10.5px] font-medium text-[#5C6460] dark:text-[#A6B0A9]">
               {cluster.incidentType}
@@ -338,11 +374,251 @@ export const IncidentIntelligencePanel: React.FC<IncidentIntelligencePanelProps>
             {cluster.whyFirst}
           </p>
           <p className="mt-2 pt-2 border-t border-[#E6E2DA] dark:border-[#343D37] text-[11px] text-[#5C6460] dark:text-[#A6B0A9] truncate">
-            Landmark:{' '}
+            Claimed Landmark:{' '}
             <span className="text-[#1E2321] dark:text-[#F0F1EC] font-medium">
               {cluster.landmark}
             </span>
           </p>
+        </div>
+
+        {/* Independent Verification & Trust Signals */}
+        <div className="rounded-md border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#1B211E] p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+              Trust, Verification &amp; Independence Checks
+            </span>
+            <span className="font-mono-tech text-[10px] text-[#5C6460] dark:text-[#A6B0A9]">
+              {cluster.trustSignals?.independentObservationCount ?? cluster.reports.length} indep. /{' '}
+              {cluster.reports.length} raw
+            </span>
+          </div>
+
+          <div className="space-y-1.5 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#5C6460] dark:text-[#A6B0A9]">Location Consistency</span>
+              <span className="font-semibold text-[#1E2321] dark:text-[#F0F1EC]">
+                {cluster.trustSignals?.locationConsistency ?? 'Landmark Only'}
+              </span>
+            </div>
+            {cluster.trustSignals?.locationConsistencyNote && (
+              <p className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9] leading-snug">
+                {cluster.trustSignals.locationConsistencyNote}
+              </p>
+            )}
+
+            {cluster.trustSignals?.coordinatedWarning && (
+              <div className="p-2 rounded border border-[#C18A32]/40 bg-[#FEF5E4] dark:bg-[#2B2417] text-[10.5px] text-[#8F6114] dark:text-[#E6B96C]">
+                <strong>Similarity / Coordinated Check:</strong> {cluster.trustSignals.coordinatedWarning}
+              </div>
+            )}
+
+            {cluster.trustSignals?.evidenceCheckNote && (
+              <p className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9] leading-snug">
+                <strong>Evidence Check:</strong> {cluster.trustSignals.evidenceCheckNote}
+              </p>
+            )}
+
+            <p className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9] leading-snug">
+              AI assessments are advisory and do not confirm flooding independently.
+              {cluster.verifiedBy
+                ? ` Verified status updated by ${cluster.verifiedBy} (${cluster.verifiedAt}): "${cluster.verificationNote ?? 'Officer reviewed'}".`
+                : ''}
+            </p>
+          </div>
+
+          {/* Officer Verification Actions */}
+          <div className="pt-2 border-t border-[#E6E2DA] dark:border-[#343D37] space-y-2">
+            <span className="block text-[10px] uppercase tracking-wider font-semibold text-[#5C6460] dark:text-[#A6B0A9]">
+              Officer Verification Actions
+            </span>
+
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => markClusterCorroborated(cluster.id)}
+                className="px-2 py-1 rounded border border-[#4A6B5D]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] text-[#2F5A45] dark:text-[#9CC0AA] text-[10.5px] font-semibold cursor-pointer"
+              >
+                Mark Corroborated
+              </button>
+              <button
+                type="button"
+                onClick={() => sendClusterForFieldVerification(cluster.id)}
+                className="px-2 py-1 rounded border border-[#5B7A8C]/40 bg-[#EBF0F4] dark:bg-[#1E2930] text-[#3B5A6E] dark:text-[#A5C2D2] text-[10.5px] font-semibold cursor-pointer"
+              >
+                Field Verify
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActionError(null);
+                  setActionReason('');
+                  setActiveActionMode(activeActionMode === 'request-info' ? null : 'request-info');
+                }}
+                className="px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[#1E2321] dark:text-[#F0F1EC] text-[10.5px] font-medium cursor-pointer"
+              >
+                Request Info
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActionError(null);
+                  setActionReason('');
+                  const other = clusters.find((c) => c.id !== cluster.id);
+                  setMergeTargetId(other?.id ?? '');
+                  setActiveActionMode(activeActionMode === 'merge' ? null : 'merge');
+                }}
+                className="px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[#1E2321] dark:text-[#F0F1EC] text-[10.5px] font-medium cursor-pointer"
+              >
+                Merge Reports
+              </button>
+              <button
+                type="button"
+                onClick={() => closeClusterAfterReview(cluster.id)}
+                className="px-2 py-1 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] text-[#5C6460] dark:text-[#A6B0A9] text-[10.5px] font-medium cursor-pointer"
+              >
+                Close Review
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActionError(null);
+                  setActionReason('');
+                  setActiveActionMode(activeActionMode === 'mark-false' ? null : 'mark-false');
+                }}
+                className="px-2 py-1 rounded border border-[#B85D43]/40 bg-[#F8ECE8] dark:bg-[#2E201C] text-[#9A3F29] dark:text-[#E59B85] text-[10.5px] font-semibold cursor-pointer"
+              >
+                Mark False
+              </button>
+            </div>
+
+            {activeActionMode === 'request-info' && (
+              <div className="p-2.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] space-y-2">
+                <input
+                  type="text"
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  placeholder="Specify missing street, depth, or callback check…"
+                  className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] px-2 py-1.5 text-[11px] text-[#1E2321] dark:text-[#F0F1EC]"
+                />
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveActionMode(null)}
+                    className="px-2 py-1 text-[10.5px] text-[#5C6460] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      requestMoreInfoForCluster(cluster.id, actionReason);
+                      setActiveActionMode(null);
+                      setActionReason('');
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#4A6B5D] text-white text-[10.5px] font-medium cursor-pointer"
+                  >
+                    Log Info Request
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeActionMode === 'merge' && (
+              <div className="p-2.5 rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FAF8F4] dark:bg-[#171B19] space-y-2">
+                <label className="block text-[10.5px] font-medium text-[#1E2321] dark:text-[#F0F1EC]">
+                  Merge this incident ({cluster.id}) into target cluster:
+                </label>
+                <select
+                  value={mergeTargetId}
+                  onChange={(e) => setMergeTargetId(e.target.value)}
+                  className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] px-2 py-1.5 text-[11px] text-[#1E2321] dark:text-[#F0F1EC]"
+                >
+                  {clusters
+                    .filter((c) => c.id !== cluster.id)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.id} — {c.title}
+                      </option>
+                    ))}
+                </select>
+                <input
+                  type="text"
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  placeholder="Optional merge justification…"
+                  className="w-full rounded border border-[#E6E2DA] dark:border-[#343D37] bg-[#FFFFFF] dark:bg-[#222925] px-2 py-1.5 text-[11px] text-[#1E2321] dark:text-[#F0F1EC]"
+                />
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveActionMode(null)}
+                    className="px-2 py-1 text-[10.5px] text-[#5C6460] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!mergeTargetId}
+                    onClick={() => {
+                      if (mergeTargetId) {
+                        mergeRelatedClusters(cluster.id, mergeTargetId, actionReason);
+                        setActiveActionMode(null);
+                        setActionReason('');
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#4A6B5D] text-white text-[10.5px] font-medium disabled:opacity-50 cursor-pointer"
+                  >
+                    Confirm Merge
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeActionMode === 'mark-false' && (
+              <div className="p-2.5 rounded border border-[#B85D43]/40 bg-[#F8ECE8] dark:bg-[#2E201C] space-y-2">
+                <p className="text-[10.5px] font-semibold text-[#9A3F29] dark:text-[#E59B85]">
+                  Mandatory Reason Required (logged permanently for audit):
+                </p>
+                <input
+                  type="text"
+                  value={actionReason}
+                  onChange={(e) => {
+                    setActionReason(e.target.value);
+                    if (actionError) setActionError(null);
+                  }}
+                  placeholder="Explain why field verification disproved this report…"
+                  className="w-full rounded border border-[#B85D43]/40 bg-[#FFFFFF] dark:bg-[#222925] px-2 py-1.5 text-[11px] text-[#1E2321] dark:text-[#F0F1EC]"
+                />
+                {actionError && (
+                  <p className="text-[10.5px] text-[#9A3F29] dark:text-[#E59B85]">{actionError}</p>
+                )}
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveActionMode(null)}
+                    className="px-2 py-1 text-[10.5px] text-[#5C6460] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ok = markClusterFalse(cluster.id, actionReason);
+                      if (!ok) {
+                        setActionError('Enter a specific reason (minimum 5 characters).');
+                        return;
+                      }
+                      setActiveActionMode(null);
+                      setActionReason('');
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#B85D43] text-white text-[10.5px] font-semibold cursor-pointer"
+                  >
+                    Confirm Mark False
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Reliability Breakdown */}
@@ -483,6 +759,11 @@ export const IncidentIntelligencePanel: React.FC<IncidentIntelligencePanelProps>
                 <p className="mt-1 text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9]">
                   Source: {report.reporterLabel}
                 </p>
+                {report.coordinatedWarning && (
+                  <p className="mt-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#FEF5E4] dark:bg-[#2B2417] text-[#8F6114] dark:text-[#E6B96C]">
+                    Similarity flag: {report.coordinatedWarning}
+                  </p>
+                )}
                 {report.evidenceImage && (
                   <EvidenceAttachment
                     src={report.evidenceImage}
@@ -527,6 +808,11 @@ export const IncidentIntelligencePanel: React.FC<IncidentIntelligencePanelProps>
                       {entry.timestamp}
                     </span>
                   </div>
+                  {entry.actor && (
+                    <p className="text-[10px] font-mono-tech text-[#4A6B5D] dark:text-[#88A995] mt-0.5">
+                      Officer: {entry.actor}
+                    </p>
+                  )}
                   <p className="text-[10.5px] text-[#5C6460] dark:text-[#A6B0A9] mt-0.5">
                     {entry.note}
                   </p>
