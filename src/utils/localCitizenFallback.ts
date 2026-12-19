@@ -3,6 +3,7 @@ import type {
   Coordinates,
   GeminiTriageResponse,
   IncidentType,
+  IntakeSubmissionRecord,
   PersistedFloodState,
   PublicCitizenReceipt,
   ReliabilityBreakdown,
@@ -111,6 +112,23 @@ const KNOWN_LOCATIONS: Array<{
   },
 ];
 
+export function sortIntakeSubmissionsNewestFirst(
+  list: IntakeSubmissionRecord[]
+): IntakeSubmissionRecord[] {
+  return [...list].sort((a, b) => {
+    const ta = Date.parse(a.submittedAtISO || '');
+    const tb = Date.parse(b.submittedAtISO || '');
+    const validA = Number.isFinite(ta);
+    const validB = Number.isFinite(tb);
+    if (validA && validB) {
+      return tb - ta;
+    }
+    if (validB) return 1;
+    if (validA) return -1;
+    return 0;
+  });
+}
+
 export function normalizePersistedFloodState(raw: unknown): PersistedFloodState {
   if (!raw || typeof raw !== 'object') {
     return createSeedState();
@@ -132,7 +150,9 @@ export function normalizePersistedFloodState(raw: unknown): PersistedFloodState 
     rejectedRecommendationClusterIds: Array.isArray(parsed.rejectedRecommendationClusterIds)
       ? parsed.rejectedRecommendationClusterIds
       : [],
-    intakeSubmissions: Array.isArray(parsed.intakeSubmissions) ? parsed.intakeSubmissions : [],
+    intakeSubmissions: Array.isArray(parsed.intakeSubmissions)
+      ? sortIntakeSubmissionsNewestFirst(parsed.intakeSubmissions)
+      : [],
     revision: typeof parsed.revision === 'number' ? parsed.revision : 1,
     updatedAtISO:
       typeof parsed.updatedAtISO === 'string' ? parsed.updatedAtISO : new Date().toISOString(),
@@ -392,7 +412,10 @@ function buildClientFallbackTriage(
   };
 }
 
-export function saveCitizenReportLocallyFallback(input: LocalCitizenSubmissionInput): {
+export function saveCitizenReportLocallyFallback(
+  input: LocalCitizenSubmissionInput,
+  serverReceipt?: PublicCitizenReceipt
+): {
   receipt: PublicCitizenReceipt;
 } {
   const prevState = loadStoredFloodState();
@@ -409,6 +432,23 @@ export function saveCitizenReportLocallyFallback(input: LocalCitizenSubmissionIn
   }));
 
   const triage = buildClientFallbackTriage(input, existingClusters);
+  if (serverReceipt?.routingAction) {
+    if (
+      serverReceipt.routingAction === 'MERGED_INTO_CLUSTER' &&
+      serverReceipt.targetClusterId &&
+      existingClusters.some((c) => c.id === serverReceipt.targetClusterId)
+    ) {
+      triage.action = 'MERGED_INTO_CLUSTER';
+      triage.targetClusterId = serverReceipt.targetClusterId;
+    } else if (serverReceipt.routingAction === 'ROUTED_TO_NEEDS_VERIFICATION') {
+      triage.action = 'ROUTED_TO_NEEDS_VERIFICATION';
+      triage.targetClusterId = null;
+    } else if (serverReceipt.routingAction === 'CREATED_NEW_CLUSTER') {
+      triage.action = 'CREATED_NEW_CLUSTER';
+      triage.targetClusterId = null;
+    }
+  }
+
   const { nextState, submission } = applyTriageToState(
     prevState,
     {
@@ -426,12 +466,16 @@ export function saveCitizenReportLocallyFallback(input: LocalCitizenSubmissionIn
     triage
   );
 
-  saveStoredFloodState(nextState);
+  const normalizedNextState: PersistedFloodState = {
+    ...nextState,
+    intakeSubmissions: sortIntakeSubmissionsNewestFirst(nextState.intakeSubmissions),
+  };
+  saveStoredFloodState(normalizedNextState);
 
   try {
     const pending = readPendingLocalSubmissions();
     pending.push({
-      reportId: submission.reportId,
+      reportId: serverReceipt?.reportId || submission.reportId,
       submittedAtISO: submission.submittedAtISO,
       input,
       triage,
@@ -461,6 +505,9 @@ export function saveCitizenReportLocallyFallback(input: LocalCitizenSubmissionIn
         submission.verificationStatus === 'Needs verification' ||
         submission.verificationStatus === 'New report' ||
         submission.verificationStatus === 'Contradictory information',
+      routingAction: submission.triage.action,
+      targetClusterId: submission.targetClusterId,
+      unverifiedId: submission.unverifiedId,
     },
   };
 }

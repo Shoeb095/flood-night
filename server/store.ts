@@ -274,6 +274,9 @@ export function buildPublicCitizenReceipt(submission: IntakeSubmissionRecord): P
       submission.verificationStatus === 'Needs verification' ||
       submission.verificationStatus === 'New report' ||
       submission.verificationStatus === 'Contradictory information',
+    routingAction: submission.triage.action,
+    targetClusterId: submission.targetClusterId,
+    unverifiedId: submission.unverifiedId,
   };
 }
 

@@ -163,6 +163,11 @@ export const IncidentIntelligencePanel: React.FC<IncidentIntelligencePanelProps>
             <span className="font-mono-tech text-[11px] font-semibold px-1.5 py-0.5 rounded bg-[#FFFFFF] dark:bg-[#222925] border border-[#E6E2DA] dark:border-[#343D37] text-[#1E2321] dark:text-[#F0F1EC]">
               {cluster.id}
             </span>
+            {(!cluster.isSeeded || cluster.reports.some((r) => !r.isSeeded)) && (
+              <span className="px-1.5 py-[1px] rounded bg-[#4A6B5D] dark:bg-[#88A995] text-[#FFFFFF] dark:text-[#141916] font-mono-tech text-[10px] font-bold tracking-wide">
+                New
+              </span>
+            )}
             <SeverityBadge urgency={cluster.urgency} size="xs" />
             <StatusBadge status={cluster.status} size="xs" />
             <span

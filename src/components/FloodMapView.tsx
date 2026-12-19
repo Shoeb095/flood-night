@@ -291,9 +291,20 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
   const {
     sortedClusters,
     unverifiedReports,
+    intakeSubmissions,
     selectedClusterId,
     setSelectedClusterId,
   } = useFlood();
+
+  const newClusterIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const sub of intakeSubmissions) {
+      if (sub.targetClusterId) {
+        ids.add(sub.targetClusterId);
+      }
+    }
+    return ids;
+  }, [intakeSubmissions]);
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
 
@@ -649,6 +660,10 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                 ) : (
                   filteredClusters.map((cluster, idx) => {
                     const isSelected = cluster.id === selectedCluster?.id;
+                    const isNewCluster =
+                      !cluster.isSeeded ||
+                      cluster.reports.some((r) => !r.isSeeded) ||
+                      newClusterIds.has(cluster.id);
                     const hasContradiction =
                       cluster.contradictions.length > 0 ||
                       cluster.status === 'Contradiction Flagged';
@@ -667,7 +682,7 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                             : 'bg-[#FFFFFF] dark:bg-[#222925] hover:bg-[#FAF8F4]/70 dark:hover:bg-[#28302B] border-l-transparent'
                         }`}
                       >
-                        {/* Row 1: Rank + ID + Severity + Reliability */}
+                        {/* Row 1: Rank + ID + Severity + New Badge + Reliability */}
                         <div className="flex items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="font-mono-tech text-[10px] font-semibold text-[#848B87] dark:text-[#7C8780]">
@@ -677,6 +692,14 @@ export const FloodMapView: React.FC<FloodMapViewProps> = ({
                               {cluster.id}
                             </span>
                             <SeverityBadge urgency={cluster.urgency} size="xs" />
+                            {isNewCluster && (
+                              <span
+                                data-testid={`cluster-new-badge-${cluster.id}`}
+                                className="px-1.5 py-[1px] rounded bg-[#4A6B5D] dark:bg-[#88A995] text-[#FFFFFF] dark:text-[#141916] font-mono-tech text-[9.5px] font-bold tracking-wide shrink-0"
+                              >
+                                New
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <span

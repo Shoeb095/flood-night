@@ -192,6 +192,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [successBadge, setSuccessBadge] = useState<string | null>(null);
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
 
   const [internalSelectedSubmissionId, setInternalSelectedSubmissionId] = useState<string | null>(
@@ -264,6 +265,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
     onClearDraft?.();
     setErrorMsg(null);
     setSuccessMsg(null);
+    setSuccessBadge(null);
   };
 
   const handleClearForm = () => {
@@ -279,6 +281,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
     onClearDraft?.();
     setErrorMsg(null);
     setSuccessMsg(null);
+    setSuccessBadge(null);
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -328,6 +331,7 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSuccessMsg(null);
+    setSuccessBadge(null);
 
     const trimmed = text.trim();
     if (!trimmed) {
@@ -409,10 +413,17 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
       setInvestigatingUnverifiedId(undefined);
       onClearDraft?.();
 
-      const destLabel = applied.createdOrUpdatedClusterId
-        ? `Cluster ${applied.createdOrUpdatedClusterId}`
-        : `Verification Queue ${applied.unverifiedId}`;
-      setSuccessMsg(`Saved ${channel} submission (${applied.submission.reportId}) and routed to ${destLabel}.`);
+      const routingLabel =
+        triageData.action === 'MERGED_INTO_CLUSTER' && applied.createdOrUpdatedClusterId
+          ? `Merged into ${applied.createdOrUpdatedClusterId}`
+          : triageData.action === 'CREATED_NEW_CLUSTER' && applied.createdOrUpdatedClusterId
+            ? `Created cluster ${applied.createdOrUpdatedClusterId}`
+            : `Added to Needs Verification${applied.unverifiedId ? ` (${applied.unverifiedId})` : ''}`;
+      const badgeLabel = applied.createdOrUpdatedClusterId
+        ? applied.createdOrUpdatedClusterId
+        : applied.unverifiedId ?? 'NEEDS VERIFICATION';
+      setSuccessBadge(badgeLabel);
+      setSuccessMsg(`${routingLabel} — Saved ${channel} report (${applied.submission.reportId}).`);
 
       setInternalSelectedSubmissionId(applied.submission.id);
       onSelectSubmissionId?.(applied.submission.id);
@@ -533,6 +544,24 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
           )}
         </div>
       </div>
+
+      {successMsg && !errorMsg && (
+        <div
+          role="status"
+          data-testid="intake-routing-banner"
+          className="rounded-md border border-[#4A6B5D]/40 dark:border-[#88A995]/45 bg-[#E8F1EC] dark:bg-[#1F2D26] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[#2F5A45] dark:text-[#9CC0AA]"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.85} />
+            <span className="font-semibold">{successMsg}</span>
+          </div>
+          {successBadge && (
+            <span className="font-mono-tech text-[11px] font-bold px-2 py-0.5 rounded bg-[#FFFFFF]/80 dark:bg-[#171B19]/80 border border-[#4A6B5D]/30 dark:border-[#88A995]/35">
+              {successBadge}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Incoming Citizen & Multi-Channel Submissions Queue */}
       {intakeSubmissions.length > 0 && (
@@ -932,10 +961,17 @@ export const ReportIntakeView: React.FC<ReportIntakeViewProps> = ({
             {successMsg && !errorMsg && (
               <div
                 role="status"
-                className="rounded border border-[#4A6B5D]/35 dark:border-[#88A995]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] px-3 py-2 flex items-center gap-2 text-[11.5px] text-[#2F5A45] dark:text-[#9CC0AA]"
+                className="rounded border border-[#4A6B5D]/35 dark:border-[#88A995]/40 bg-[#E8F1EC] dark:bg-[#1F2D26] px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] text-[#2F5A45] dark:text-[#9CC0AA]"
               >
-                <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-                <span className="font-medium">{successMsg}</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                  <span className="font-medium truncate">{successMsg}</span>
+                </div>
+                {successBadge && (
+                  <span className="font-mono-tech text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#FFFFFF]/80 dark:bg-[#171B19]/80 border border-[#4A6B5D]/30 dark:border-[#88A995]/35 shrink-0">
+                    {successBadge}
+                  </span>
+                )}
               </div>
             )}
 

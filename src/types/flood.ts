@@ -270,6 +270,9 @@ export interface PublicCitizenReceipt {
   locationLabel: string;
   aiStatus: AIAnalysisStatus;
   requiresVerification: boolean;
+  routingAction?: GeminiTriageResponse['action'];
+  targetClusterId?: string | null;
+  unverifiedId?: string | null;
 }
 
 export interface OfficerSessionInfo {

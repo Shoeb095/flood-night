@@ -29,6 +29,7 @@ import {
   normalizePersistedFloodState,
   readPendingLocalSubmissions,
   saveStoredFloodState,
+  sortIntakeSubmissionsNewestFirst,
 } from '../utils/localCitizenFallback';
 import { computePriorityScore } from '../utils/triageLogic';
 import { deriveClusterVerificationStatus } from '../utils/trustVerification';
@@ -250,14 +251,19 @@ export const FloodProvider: React.FC<{
       const localState = stateRef.current;
 
       // Merge any pending client-fallback citizen reports so offline/failed submissions reach the live Intake & Map dashboard
-      const pendingLocal = readPendingLocalSubmissions();
+      const pendingLocal = [...readPendingLocalSubmissions()].sort((a, b) => {
+        const ta = Date.parse(a.submittedAtISO || '');
+        const tb = Date.parse(b.submittedAtISO || '');
+        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
+      });
       let mergedPending = false;
       if (pendingLocal.length > 0) {
         for (const item of pendingLocal) {
           const alreadySynced = (serverState.intakeSubmissions ?? []).some(
             (s) =>
-              s.originalText === item.input.text.trim() &&
-              Math.abs(Date.parse(s.submittedAtISO) - Date.parse(item.submittedAtISO)) < 120_000
+              s.reportId === item.reportId ||
+              (s.originalText === item.input.text.trim() &&
+                Math.abs(Date.parse(s.submittedAtISO) - Date.parse(item.submittedAtISO)) < 120_000)
           );
           if (!alreadySynced) {
             const outcome = applyTriageToState(
@@ -280,6 +286,10 @@ export const FloodProvider: React.FC<{
             mergedPending = true;
           }
         }
+        serverState = {
+          ...serverState,
+          intakeSubmissions: sortIntakeSubmissionsNewestFirst(serverState.intakeSubmissions),
+        };
         clearPendingLocalSubmissions();
         if (mergedPending) {
           void pushStateToServer(serverState);
@@ -320,17 +330,65 @@ export const FloodProvider: React.FC<{
         }
       } else {
         initialHydratedRef.current = true;
+        // Preserve previously persisted localStorage reports even across volatile serverless restarts
+        const storedLocal = loadStoredFloodState();
+        let bestLocal =
+          (storedLocal.intakeSubmissions?.length ?? 0) > (localState.intakeSubmissions?.length ?? 0) ||
+          storedLocal.revision > localState.revision
+            ? storedLocal
+            : localState;
+
+        if (pendingLocal.length > 0) {
+          for (const item of pendingLocal) {
+            const alreadyInLocal = (bestLocal.intakeSubmissions ?? []).some(
+              (s) =>
+                s.reportId === item.reportId ||
+                (s.originalText === item.input.text.trim() &&
+                  Math.abs(Date.parse(s.submittedAtISO) - Date.parse(item.submittedAtISO)) < 120_000)
+            );
+            if (!alreadyInLocal) {
+              const outcome = applyTriageToState(
+                bestLocal,
+                {
+                  channel: 'Citizen Web Portal',
+                  text: item.input.text.trim(),
+                  reporterLabel: item.input.contactInfo?.trim() || undefined,
+                  locationHint: item.input.locationHint?.trim() || undefined,
+                  peopleAffected: item.input.peopleAffected,
+                  specialAssistanceCount: item.input.specialAssistanceCount,
+                  evidenceImage: item.input.evidenceImage,
+                  evidenceCaption: item.input.evidenceCaption,
+                  submittedCoords: item.input.submittedCoords,
+                  aiStatus: 'fallback',
+                },
+                item.triage
+              );
+              bestLocal = outcome.nextState;
+            }
+          }
+        }
+
+        bestLocal = {
+          ...bestLocal,
+          intakeSubmissions: sortIntakeSubmissionsNewestFirst(bestLocal.intakeSubmissions),
+        };
+
+        const localSubCount = bestLocal.intakeSubmissions.length;
+        const serverSubCount = serverState.intakeSubmissions.length;
         const localHasNewer =
-          localState.revision > serverState.revision ||
-          (localState.intakeSubmissions?.length ?? 0) > (serverState.intakeSubmissions?.length ?? 0);
-        if (mergedPending) {
+          bestLocal.revision > serverState.revision || localSubCount > serverSubCount;
+
+        if (!localHasNewer && serverSubCount > localSubCount && serverState.revision > bestLocal.revision) {
           stateRef.current = serverState;
           setState(serverState);
-        } else if (!localHasNewer && serverState.revision > localState.revision) {
-          stateRef.current = serverState;
-          setState(serverState);
-        } else if (localHasNewer) {
-          void pushStateToServer(localState);
+        } else {
+          if (bestLocal !== localState) {
+            stateRef.current = bestLocal;
+            setState(bestLocal);
+          }
+          if (localHasNewer) {
+            void pushStateToServer(bestLocal);
+          }
         }
       }
     } catch {
@@ -375,10 +433,14 @@ export const FloodProvider: React.FC<{
 
   const commitState = useCallback(
     (nextState: PersistedFloodState) => {
+      const normalizedState: PersistedFloodState = {
+        ...nextState,
+        intakeSubmissions: sortIntakeSubmissionsNewestFirst(nextState.intakeSubmissions),
+      };
       mutationEpochRef.current += 1;
-      stateRef.current = nextState;
-      setState(nextState);
-      void pushStateToServer(nextState);
+      stateRef.current = normalizedState;
+      setState(normalizedState);
+      void pushStateToServer(normalizedState);
     },
     [pushStateToServer]
   );

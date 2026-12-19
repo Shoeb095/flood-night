@@ -150,6 +150,34 @@ const TelegramBrandMark: React.FC = () => (
   </svg>
 );
 
+function formatCitizenRoutingOutcome(receipt: PublicCitizenReceipt): {
+  headline: string;
+  badge: string;
+  tone: 'sage' | 'blue' | 'amber';
+} {
+  if (receipt.targetClusterId) {
+    if (receipt.routingAction === 'CREATED_NEW_CLUSTER') {
+      return {
+        headline: `Created cluster ${receipt.targetClusterId}`,
+        badge: receipt.targetClusterId,
+        tone: 'blue',
+      };
+    }
+    return {
+      headline: `Merged into ${receipt.targetClusterId}`,
+      badge: receipt.targetClusterId,
+      tone: 'sage',
+    };
+  }
+  return {
+    headline: receipt.unverifiedId
+      ? `Added to Needs Verification (${receipt.unverifiedId})`
+      : 'Added to Needs Verification',
+    badge: receipt.unverifiedId ?? 'NEEDS VERIFICATION',
+    tone: 'amber',
+  };
+}
+
 export const PublicCitizenReportPage: React.FC<PublicCitizenReportPageProps> = ({
   onOpenOfficerPortal,
 }) => {
@@ -379,10 +407,17 @@ export const PublicCitizenReportPage: React.FC<PublicCitizenReportPageProps> = (
 
       // If server is using volatile memory (e.g. Vercel without Supabase), mirror locally so /officer sees it immediately
       if (!data.persistence?.sharedAcrossDevices) {
-        saveCitizenReportLocallyFallback(localSubmissionInput);
+        const mirrored = saveCitizenReportLocallyFallback(localSubmissionInput, data.receipt);
+        setReceipt({
+          ...mirrored.receipt,
+          ...data.receipt,
+          routingAction: data.receipt.routingAction ?? mirrored.receipt.routingAction,
+          targetClusterId: data.receipt.targetClusterId ?? mirrored.receipt.targetClusterId,
+          unverifiedId: data.receipt.unverifiedId ?? mirrored.receipt.unverifiedId,
+        });
+      } else {
+        setReceipt(data.receipt);
       }
-
-      setReceipt(data.receipt);
     } catch {
       const fallback = saveCitizenReportLocallyFallback(localSubmissionInput);
       setSubmitError(null);
@@ -531,6 +566,32 @@ export const PublicCitizenReportPage: React.FC<PublicCitizenReportPageProps> = (
                 </p>
               </div>
             </div>
+
+            {/* Assigned Cluster / Needs Verification Confirmation Banner */}
+            {(() => {
+              const routing = formatCitizenRoutingOutcome(receipt);
+              const toneClass =
+                routing.tone === 'sage'
+                  ? 'border-[#4A6B5D]/40 dark:border-[#88A995]/45 bg-[#E8F1EC] dark:bg-[#1F2D26] text-[#2F5A45] dark:text-[#9CC0AA]'
+                  : routing.tone === 'blue'
+                    ? 'border-[#5B7A8C]/40 dark:border-[#91AFC0]/45 bg-[#EBF0F4] dark:bg-[#1E2930] text-[#3B5A6E] dark:text-[#A5C2D2]'
+                    : 'border-[#C18A32]/45 dark:border-[#D6A146]/45 bg-[#FEF5E4] dark:bg-[#2B2417] text-[#8F6114] dark:text-[#E6B96C]';
+              return (
+                <div
+                  role="status"
+                  data-testid="citizen-routing-banner"
+                  className={`rounded-md border px-4 py-3 flex flex-wrap items-center justify-between gap-2 ${toneClass}`}
+                >
+                  <div className="flex items-center gap-2 text-[15px] font-semibold">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{routing.headline}</span>
+                  </div>
+                  <span className="font-mono-tech text-[12px] font-bold px-2 py-0.5 rounded bg-[#FFFFFF]/80 dark:bg-[#171B19]/80 border border-current/25">
+                    {routing.badge}
+                  </span>
+                </div>
+              );
+            })()}
 
             <div className="rounded-md border border-[#C18A32]/40 dark:border-[#D6A146]/45 bg-[#FEF5E4] dark:bg-[#2B2417] p-4 text-[15px] leading-relaxed font-medium text-[#8F6114] dark:text-[#E6B96C]">
               {t.confirmVerificationNotice}
