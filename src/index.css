@@ -1,0 +1,167 @@
+@import "leaflet/dist/leaflet.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-canvas: #FAF8F4;
+    --surface-panel: #FFFFFF;
+    --surface-subtle: #F4F1EA;
+    --border-hairline: #E6E2DA;
+    --accent-primary: #4A6B5D;
+    --accent-primary-hover: #3B564A;
+    --accent-secondary: #5B7A8C;
+    --accent-critical: #B85D43;
+    --accent-warning: #C18A32;
+    --text-primary: #1E2321;
+    --text-secondary: #5C6460;
+    --text-muted: #848B87;
+  }
+
+  html {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #FAF8F4;
+    color: #1E2321;
+    margin: 0;
+    overflow-x: clip;
+  }
+
+  input, textarea, select, button {
+    scroll-margin-bottom: 96px;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.safe-x {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+/* Prevent single-finger map dragging from trapping page scroll when pan is locked */
+.leaflet-scroll-safe .leaflet-container {
+  touch-action: pan-y !important;
+}
+
+.font-mono-tech {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle architectural scrollbar */
+.civic-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.civic-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.civic-scroll::-webkit-scrollbar-thumb {
+  background: #D8D3C8;
+  border-radius: 3px;
+}
+
+.civic-scroll::-webkit-scrollbar-thumb:hover {
+  background: #B8B2A5;
+}
+
+/* Leaflet editorial integration matching #FAF8F4 / #E6E2DA */
+.leaflet-container {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #F2EFE8 !important;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  line-height: 1.35 !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  color: #5C6460 !important;
+  border-top: 1px solid #E6E2DA;
+  border-left: 1px solid #E6E2DA;
+  border-top-left-radius: 4px;
+  padding: 2px 6px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #4A6B5D !important;
+  text-decoration: none;
+}
+
+.leaflet-control-attribution a:hover {
+  text-decoration: underline;
+}
+
+.leaflet-popup-content-wrapper {
+  background: #FFFFFF !important;
+  border: 1px solid #E6E2DA !important;
+  border-radius: 6px !important;
+  box-shadow: 0 4px 14px rgba(30, 35, 33, 0.08) !important;
+  padding: 0 !important;
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px !important;
+}
+
+.leaflet-popup-tip {
+  background: #FFFFFF !important;
+  border: 1px solid #E6E2DA !important;
+  box-shadow: none !important;
+}
+
+.leaflet-popup-close-button {
+  color: #5C6460 !important;
+  top: 6px !important;
+  right: 6px !important;
+}
+
+.flood-pin-icon {
+  background: transparent !important;
+  border: none !important;
+}
+
+/* Harmonize raster tiles cleanly with warm ivory workspace */
+.civic-canvas-tiles {
+  filter: sepia(12%) brightness(101%) contrast(98%);
+}
+
+.civic-reference-tiles {
+  filter: opacity(0.88) contrast(104%);
+}
+
+.osm-editorial-tiles {
+  filter: grayscale(42%) sepia(12%) brightness(102%) contrast(95%);
+}
+
+.topo-editorial-tiles {
+  filter: saturate(68%) sepia(10%) brightness(101%) contrast(95%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
